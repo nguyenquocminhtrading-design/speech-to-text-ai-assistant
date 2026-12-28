@@ -72,6 +72,13 @@ if not defined HAS_ORIGIN (
 )
 
 echo.
+REM Ensure git can use GitHub CLI credentials for HTTPS push
+where gh >nul 2>nul
+if not errorlevel 1 (
+  gh auth status >nul 2>&1
+  if not errorlevel 1 gh auth setup-git >nul 2>&1
+)
+
 echo [3/5] Staging project files (respecting .gitignore)...
 git add -A
 if errorlevel 1 goto :abort
