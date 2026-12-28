@@ -1,0 +1,12 @@
+# Local STT worker - base dependencies (CPU + Zipformer; GPU needs requirements-gpu.txt).
+# Verified on Windows 11 x64 / Python 3.13.0.
+faster-whisper==1.2.1
+ctranslate2==4.8.1
+sherpa-onnx==1.13.2
+soundfile==0.14.0
+numpy==2.1.2
+huggingface_hub==0.36.2
+
+# Transitive dependencies installed by the pins above (verified versions):
+#   av==17.0.0, tokenizers==0.21.4, onnxruntime==1.25.0.dev20260210001, tqdm==4.67.3
+# CUDA runtime DLLs (cuBLAS/cuDNN/NVRTC) are separate wheels: see requirements-gpu.txt.

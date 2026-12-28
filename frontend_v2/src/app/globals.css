@@ -1,0 +1,71 @@
+/* ============================================================
+   Global stylesheet — imports the design system in order.
+   Order matters: tokens first, then base, layout, components.
+   ============================================================ */
+@import '../styles/tokens.css';
+@import '../styles/base.css';
+@import '../styles/layout.css';
+@import '../styles/detail.css';
+@import '../styles/transcript.css';
+@import '../styles/report.css';
+@import '../styles/minute.css';
+@import '../styles/tasks.css';
+@import '../styles/captions.css';
+@import '../styles/modal.css';
+@import '../styles/views.css';
+@import '../styles/laxis.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  button {
+    cursor: pointer;
+    background-color: transparent;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+}

@@ -1,0 +1,41 @@
+appId: com.laxis.assistant
+productName: Laxis
+copyright: Copyright © 2026 Laxis
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: ../server/dist
+    to: server/dist
+  - from: ../server/package.json
+    to: server/package.json
+  - from: ../server/node_modules
+    to: server/node_modules
+  - from: ../frontend_v2/.next/standalone
+    to: frontend
+  - from: ../stt-worker/dist/stt-worker
+    to: stt-worker
+  - from: ../backend/data/models
+    to: models
+  - from: build-extra/node.exe
+    to: runtime/node.exe
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: Laxis-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  shortcutName: Laxis
+npmRebuild: false
+asar: true

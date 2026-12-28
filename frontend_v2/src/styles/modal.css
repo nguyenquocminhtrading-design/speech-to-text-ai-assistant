@@ -1,0 +1,113 @@
+/* ============================================================
+   New recording modal & form controls
+   ============================================================ */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(18, 33, 61, 0.4);
+  display: grid;
+  place-items: center;
+  z-index: 10;
+}
+
+.modal {
+  width: 440px;
+  background: var(--surface-page);
+  border-radius: 18px;
+  padding: 30px;
+  box-shadow: var(--shadow-modal);
+  position: relative;
+}
+
+.modal h2 {
+  margin-bottom: 25px;
+}
+
+.modal label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  margin: 18px 0 8px;
+}
+
+.modal-label {
+  margin-top: 14px;
+}
+
+.close {
+  position: absolute;
+  right: 18px;
+  top: 14px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.close:hover {
+  color: var(--text-primary);
+}
+
+.choice-row {
+  display: flex;
+  gap: 9px;
+}
+
+.choice-row button {
+  flex: 1;
+  border: 1px solid var(--border-line);
+  background: var(--surface-page);
+  border-radius: 9px;
+  padding: 12px;
+  cursor: pointer;
+}
+
+.choice-row .selected {
+  border-color: var(--color-primary);
+  background: var(--surface-active);
+  color: var(--color-primary);
+}
+
+.meeting-keywords-input {
+  width: 100%;
+  border: 1px solid var(--border-input);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14px;
+  outline: none;
+  background: #fafcff;
+  margin-top: 6px;
+}
+
+.meeting-keywords-input:focus {
+  border-color: var(--color-primary);
+  background: var(--surface-page);
+}
+
+.upload-label {
+  display: block;
+  text-align: center;
+  border: 1px dashed #bdcbe0;
+  border-radius: 9px;
+  padding: 12px;
+  cursor: pointer;
+}
+
+.upload-label:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.upload-label input {
+  display: none;
+}
+
+.upload-hint {
+  display: block;
+  text-align: center;
+  color: var(--text-soft);
+  font-size: 12px;
+  margin-top: 8px;
+}

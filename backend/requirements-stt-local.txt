@@ -1,0 +1,6 @@
+# Optional local STT providers (do NOT bundle into the PyInstaller exe).
+faster-whisper==1.2.1
+sherpa-onnx==1.13.2
+# GPU (CUDA) runtime wheels for CTranslate2 on Windows; uncomment/install if CUDA DLLs are missing:
+# nvidia-cublas-cu12
+# nvidia-cudnn-cu12

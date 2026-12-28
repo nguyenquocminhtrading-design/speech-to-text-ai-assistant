@@ -1,0 +1,7 @@
+# GPU pack for faster-whisper on Windows (CUDA 12 wheels; install alongside requirements.txt).
+# faster-whisper already ships ctranslate2; these provide cublas64_12.dll / cudnn64_9.dll.
+# The worker registers site-packages/nvidia/*/bin via os.add_dll_directory before importing ctranslate2.
+-r requirements.txt
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cudnn-cu12==9.29.0.40
+nvidia-cuda-nvrtc-cu12==12.9.86

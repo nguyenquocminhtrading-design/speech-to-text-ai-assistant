@@ -1,0 +1,58 @@
+# === Secrets & environment ===
+.env
+backend/.env
+*.env.local
+
+# === Database & audio data ===
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+backend/data/
+backend/database.db
+backend/data/models/
+backups/
+reports/codex-*.log
+.pytest_cache/
+.playwright-mcp/
+tmp/
+desktop/node_modules/
+desktop/release/
+desktop/build-extra/
+desktop/dist/
+server/node_modules/
+server/dist/
+stt-worker/build/
+stt-worker/dist/
+
+# === Python ===
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ruff_cache/
+.build-exe/
+
+# === Node / Next.js ===
+node_modules/
+.next/
+.venv/
+dist/
+build/
+Laxis.exe
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# === Phase 6C stt-worker build artifacts & models ===
+stt-worker/build/
+stt-worker/dist/
+stt-worker/*.spec
+stt-worker/models/
+stt-worker/**/__pycache__/
+
+# === OS / editor ===
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

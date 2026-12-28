@@ -1,0 +1,21 @@
+{
+  "name": "laxis-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Laxis AI Meeting Intelligence desktop shell (Electron)",
+  "main": "dist/main.js",
+  "scripts": {
+    "build:main": "tsc -p tsconfig.json",
+    "start": "npm run build:main && electron .",
+    "dist": "npm run build:main && electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^38.2.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  }
+}

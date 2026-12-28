@@ -1,0 +1,104 @@
+/* ============================================================
+   Tasks page: filters, add form, task cards
+   ============================================================ */
+.tasks-page {
+  height: 100vh;
+  overflow: auto;
+  padding: 55px 7%;
+}
+
+.tasks-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tasks-header h1 {
+  font-size: 30px;
+}
+
+.task-filter {
+  border: 0;
+  background: #f1f5fa;
+  padding: 13px 24px;
+  cursor: pointer;
+  color: #54708f;
+}
+
+.task-filter:first-child {
+  border-radius: 10px 0 0 10px;
+}
+
+.task-filter:last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.task-filter.active {
+  background: var(--surface-page);
+  box-shadow: 0 1px 5px rgba(21, 43, 77, 0.13);
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.add-task {
+  display: flex;
+  gap: 10px;
+  margin: 30px 0;
+}
+
+.add-task input {
+  flex: 1;
+  border: 1px solid var(--border-input);
+  border-radius: 10px;
+  padding: 15px;
+  font-size: 16px;
+  outline: none;
+}
+
+.add-task button {
+  background: var(--color-primary);
+  color: #ffffff;
+  border: 0;
+  border-radius: 10px;
+  padding: 0 25px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.task-list {
+  max-width: 880px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--border-line);
+  padding: 15px 5px;
+}
+
+.task-row span {
+  flex: 1;
+}
+
+.task-row small {
+  color: var(--text-muted);
+}
+
+.task-card {
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius-md);
+  padding: 18px 22px;
+}
+
+.task-card input {
+  width: 24px;
+  height: 24px;
+}
+
+.task-card span {
+  font-size: 16px;
+}

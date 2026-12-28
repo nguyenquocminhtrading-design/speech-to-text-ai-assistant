@@ -1,0 +1,196 @@
+/* ============================================================
+   Meeting detail: header, tabs, content area, player, toast
+   ============================================================ */
+.detail-header {
+  height: 108px;
+  padding: 28px 42px;
+  border-bottom: 1px solid var(--border-line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.detail-header > div:nth-child(2) {
+  flex: 1;
+}
+
+.detail-header small {
+  color: var(--text-muted);
+}
+
+.back {
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  cursor: pointer;
+  margin-right: 20px;
+  color: #54709a;
+}
+
+.back:hover {
+  color: var(--color-primary);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.detail-actions button {
+  border: 0;
+  background: transparent;
+  color: #54709a;
+  font-size: 16px;
+}
+
+.detail-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.stop-recording {
+  color: var(--color-danger) !important;
+  font-weight: 700;
+}
+
+/* --- Tabs --- */
+.detail-tabs {
+  height: 74px;
+  border-bottom: 1px solid var(--border-line);
+  display: flex;
+  padding-left: 42px;
+  gap: 32px;
+}
+
+.detail-tabs button {
+  border: 0;
+  background: var(--surface-page);
+  color: #597291;
+  font-size: var(--font-size-lg);
+  padding: 0 3px;
+  cursor: pointer;
+  position: relative;
+}
+
+.detail-tabs button.selected-tab {
+  color: var(--color-primary);
+  font-weight: 700;
+}
+
+.detail-tabs button.selected-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 3px;
+  background: var(--color-primary);
+}
+
+.detail-tabs b {
+  background: #edf1f7;
+  border-radius: 12px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+/* --- Content area --- */
+.detail-content {
+  height: calc(100vh - 182px);
+  overflow: auto;
+  padding: 26px 5% 110px;
+  line-height: 1.7;
+}
+
+.detail-content > section {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+/* --- AI insights error banner (retry) --- */
+.insights-error-banner {
+  max-width: 960px;
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: #fff5f5;
+  border: 1px solid #fed7d7;
+  color: #9b2c2c;
+  border-radius: var(--radius-md);
+  padding: 12px 18px;
+  font-size: 14px;
+}
+
+.insights-error-banner button {
+  border: 0;
+  background: var(--color-danger);
+  color: #ffffff;
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.insights-error-banner button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+/* --- Bottom player --- */
+.detail-player {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: var(--surface-page);
+  border-top: 1px solid var(--border-line);
+  padding: 12px 25px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.detail-player audio {
+  width: 310px;
+}
+
+.detail-player > button {
+  border: 1px solid #efb2b2;
+  color: #c33434;
+  background: #fff5f5;
+  border-radius: 9px;
+  padding: 10px 15px;
+  cursor: pointer;
+}
+
+/* --- Toast feedback --- */
+.toast-feedback {
+  position: fixed;
+  bottom: 85px;
+  right: 30px;
+  background: #0f172a;
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+  z-index: 99;
+  animation: toastIn 0.2s ease;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
