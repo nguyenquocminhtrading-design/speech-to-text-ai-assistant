@@ -38,6 +38,7 @@ function runProcess(binary: string, args: string[], timeoutMs = 120_000): Promis
 export interface AudioService {
   getDuration(filePath: string): Promise<number>;
   convertToMono16kMp3(inputPath: string, outputPath: string, bitrate?: string): Promise<string>;
+  convertToMono16kWav(inputPath: string, outputPath: string, timeoutMs?: number): Promise<string>;
   splitAudioFile(
     compressedPath: string,
     outputDir: string,
@@ -99,6 +100,36 @@ export function createAudioService(config: Pick<AppConfig, 'ffmpegPath' | 'ffpro
     } catch (error) {
       const stderr = (error as { stderr?: string }).stderr ?? '';
       throw new Error(`FFmpeg compression error: ${stderr}`);
+    }
+  }
+
+  async function convertToMono16kWav(
+    inputPath: string,
+    outputPath: string,
+    timeoutMs = 15_000,
+  ): Promise<string> {
+    try {
+      await runProcess(
+        ffmpeg,
+        [
+          '-y',
+          '-i',
+          inputPath,
+          '-vn',
+          '-ac',
+          '1',
+          '-ar',
+          '16000',
+          '-f',
+          'wav',
+          outputPath,
+        ],
+        timeoutMs,
+      );
+      return outputPath;
+    } catch (error) {
+      const stderr = (error as { stderr?: string }).stderr ?? '';
+      throw new Error(`FFmpeg wav conversion error: ${stderr}`);
     }
   }
 
@@ -184,6 +215,7 @@ export function createAudioService(config: Pick<AppConfig, 'ffmpegPath' | 'ffpro
   return {
     getDuration,
     convertToMono16kMp3,
+    convertToMono16kWav,
     splitAudioFile,
     processForTranscription,
     createTempWorkDir,

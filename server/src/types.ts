@@ -101,6 +101,8 @@ export interface SttChunkInput {
   language: string;
   prompt: string;
   vocabularyHint: string;
+  provider?: string;
+  timeoutMs?: number;
 }
 
 export interface ChunkResult {

@@ -66,8 +66,9 @@ export class LocalWorkerClient implements SttProvider {
           language: input.language,
           prompt: input.prompt,
           vocabularyHint: input.vocabularyHint,
+          ...(input.provider ? { provider: input.provider } : {}),
         }),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(input.timeoutMs ?? this.timeoutMs),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

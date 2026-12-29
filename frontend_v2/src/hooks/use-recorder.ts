@@ -15,11 +15,6 @@ import {
 } from '@/lib/queries';
 import { DRAFT_STORAGE_KEY, useAppStore } from '@/store/useAppStore';
 import { isActiveStatus, isRecord, toErrorMessage } from '@/lib/utils';
-import {
-  getSpeechRecognitionCtor,
-  type SpeechRecognitionEventLike,
-  type SpeechRecognitionLike,
-} from '@/types/speech';
 import type { LiveSessionResponse, Segment } from '@/types/meeting';
 
 type WakeLockSentinelLike = { release: () => Promise<void> };
@@ -35,7 +30,6 @@ export function useRecorder() {
   const createLiveSession = useCreateLiveSession();
   const createUpload = useCreateUpload();
 
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const finalTranscriptRef = useRef('');
   const recordingRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -160,7 +154,6 @@ export function useRecorder() {
 
   const startRecording = async (): Promise<void> => {
     const t = currentT();
-    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -241,20 +234,37 @@ export function useRecorder() {
         if (!isRecord(message) || typeof message.type !== 'string') return;
         if (message.type === 'ready') {
           wsReadyRef.current = true;
-          useAppStore.getState().setWsStatus('ready');
+          const store = useAppStore.getState();
+          store.setWsStatus('ready');
+          store.setCaptionsUnavailable(false);
           void flushPendingChunks();
+        } else if (message.type === 'partial' && typeof message.text === 'string') {
+          const partialText = message.text.trim();
+          if (partialText) {
+            finalTranscriptRef.current = partialText;
+            interimRef.current = '';
+            const store = useAppStore.getState();
+            store.setFinalLines([partialText]);
+            store.setInterimText('');
+          }
         } else if (message.type === 'finalizing' || message.type === 'completed') {
           stopWaitRef.current?.();
         }
       };
       ws.onerror = () => {
         wsReadyRef.current = false;
-        useAppStore.getState().setWsStatus('offline');
+        const store = useAppStore.getState();
+        store.setWsStatus('offline');
+        if (recordingRef.current) {
+          store.setCaptionsUnavailable(true);
+        }
       };
       ws.onclose = () => {
         wsReadyRef.current = false;
-        if (useAppStore.getState().recording) {
-          useAppStore.getState().setWsStatus('offline');
+        const store = useAppStore.getState();
+        if (store.recording) {
+          store.setWsStatus('offline');
+          store.setCaptionsUnavailable(true);
         }
         stopWaitRef.current?.();
       };
@@ -293,7 +303,7 @@ export function useRecorder() {
     store.setInterimText('');
     store.setRecordingTime(0);
     store.setErrorMessage('');
-    store.setCaptionsUnavailable(!SpeechRecognitionCtor);
+    store.setCaptionsUnavailable(false);
     store.setShowCaptions(true);
     store.setShowNew(false);
     store.setRecording(true);
@@ -309,68 +319,6 @@ export function useRecorder() {
           wakeLockRef.current = lock;
         })
         .catch(() => {});
-    }
-
-    if (SpeechRecognitionCtor) {
-      const recognition = new SpeechRecognitionCtor();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      const browserLanguage = (navigator.language || 'en-US').toLowerCase();
-      recognition.lang = browserLanguage.startsWith('vi') ? 'vi-VN' : 'en-US';
-      recognition.maxAlternatives = 1;
-      recognition.onresult = (event: SpeechRecognitionEventLike) => {
-        if (stopRequestedRef.current) return;
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const result = event.results[i];
-          if (!result) continue;
-          const alternative = result[0];
-          if (!alternative) continue;
-          const chunk = alternative.transcript;
-          if (result.isFinal) {
-            const trimmed = chunk.trim();
-            if (trimmed) {
-              finalTranscriptRef.current += `${trimmed} `;
-              useAppStore.getState().appendFinalLine(trimmed);
-              const elapsed = Math.max(0, (Date.now() - recordingStartTimeRef.current) / 1000);
-              const prevSegments = liveSegmentsRef.current;
-              const previousEnd =
-                prevSegments.length > 0 ? (prevSegments[prevSegments.length - 1]?.end ?? 0) : 0;
-              liveSegmentsRef.current.push({
-                start: Math.round(previousEnd * 10) / 10,
-                end: Math.round(elapsed * 10) / 10,
-                text: trimmed,
-              });
-            }
-          } else {
-            interim += chunk;
-          }
-        }
-        interimRef.current = interim;
-        useAppStore.getState().setInterimText(interim);
-      };
-      recognition.onerror = (event) => {
-        if (event.error !== 'no-speech' && event.error !== 'aborted') {
-          useAppStore.getState().setCaptionsUnavailable(true);
-          useAppStore.getState().setErrorMessage(`Speech error: ${event.error}`);
-        }
-      };
-      recognition.onend = () => {
-        if (recordingRef.current) {
-          try {
-            recognition.start();
-          } catch {
-            // already restarted
-          }
-        }
-      };
-      recognitionRef.current = recognition;
-      try {
-        recognition.start();
-      } catch {
-        recognitionRef.current = null;
-        useAppStore.getState().setCaptionsUnavailable(true);
-      }
     }
 
     let tick = 0;
@@ -410,39 +358,18 @@ export function useRecorder() {
     }
     stopRequestedRef.current = true;
     recordingRef.current = false;
-    if (recognitionRef.current) {
-      recognitionRef.current.onend = null;
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore stop errors
-      }
-      recognitionRef.current = null;
-    }
     const store = useAppStore.getState();
     store.setRecording(false);
     store.setShowCaptions(false);
+    store.setCaptionsUnavailable(false);
     if (wakeLockRef.current) {
       wakeLockRef.current.release().catch(() => {});
       wakeLockRef.current = null;
     }
 
-    const pendingInterim = interimRef.current.trim();
-    if (pendingInterim) {
-      finalTranscriptRef.current += `${pendingInterim} `;
-      const elapsed = Math.max(0, (Date.now() - recordingStartTimeRef.current) / 1000);
-      const prevSegments = liveSegmentsRef.current;
-      const previousEnd =
-        prevSegments.length > 0 ? (prevSegments[prevSegments.length - 1]?.end ?? 0) : 0;
-      liveSegmentsRef.current.push({
-        start: Math.round(previousEnd * 10) / 10,
-        end: Math.round(elapsed * 10) / 10,
-        text: pendingInterim,
-      });
-      store.appendFinalLine(pendingInterim);
-    }
     interimRef.current = '';
     store.setInterimText('');
+    store.setFinalLines([]);
 
     const audioBlob = await stopMediaCapture();
     const durationSeconds = Math.max(

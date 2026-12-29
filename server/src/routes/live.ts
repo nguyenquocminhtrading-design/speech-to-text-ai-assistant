@@ -16,6 +16,12 @@ import { nowIso } from './transcriptions.js';
 
 const VALID_LANGUAGES = new Set(['vi', 'en', 'auto']);
 const VALID_TEMPLATE_SET = new Set<string>(VALID_TEMPLATES);
+const PARTIAL_INTERVAL_MS = 2800;
+const PARTIAL_TIMEOUT_MS = 12_000;
+
+export function selectPartialProviders(language: string): string[] {
+  return language === 'en' ? ['local_whisper'] : ['local_zipformer', 'local_whisper'];
+}
 
 function sendJson(socket: WebSocket, payload: unknown): void {
   if (socket.readyState === 1) {
@@ -248,10 +254,76 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
       }
 
       const { audioPath, manifestPath } = livePaths(ctx, item.id);
+      const partialDir = path.join(path.dirname(audioPath), 'partial');
       let lastSequence = session.lastSequence ?? -1;
       let totalBytes = session.totalBytes ?? 0;
       let pendingSequence: number | null = null;
       let finalized = false;
+      let lastPartialBytes = 0;
+      let partialInFlight = false;
+      let partialTimer: ReturnType<typeof setInterval> | null = null;
+
+      const cleanupPartial = () => {
+        if (partialTimer) {
+          clearInterval(partialTimer);
+          partialTimer = null;
+        }
+        void fs.promises.rm(partialDir, { recursive: true, force: true }).catch(() => undefined);
+      };
+
+      const runPartialPass = async () => {
+        if (finalized || partialInFlight || socket.readyState !== 1) return;
+        const worker = ctx.stt?.localWorker;
+        if (!worker || totalBytes <= 0 || totalBytes <= lastPartialBytes) return;
+
+        partialInFlight = true;
+        const snapshotBytes = totalBytes;
+        const stamp = `${Date.now()}-${snapshotBytes}`;
+        const snapshotWebm = path.join(partialDir, `snap-${stamp}.webm`);
+        const snapshotWav = path.join(partialDir, `snap-${stamp}.wav`);
+        try {
+          await fs.promises.mkdir(partialDir, { recursive: true });
+          await fs.promises.copyFile(audioPath, snapshotWebm);
+          if (finalized || socket.readyState !== 1) return;
+          const wavPath = ctx.audio?.convertToMono16kWav
+            ? await ctx.audio.convertToMono16kWav(snapshotWebm, snapshotWav, PARTIAL_TIMEOUT_MS)
+            : snapshotWebm;
+          if (finalized || socket.readyState !== 1) return;
+          const language = session.language || 'auto';
+          for (const provider of selectPartialProviders(language)) {
+            if (finalized || socket.readyState !== 1) return;
+            try {
+              const result = await worker.transcribeChunk({
+                path: wavPath,
+                language,
+                prompt: '',
+                vocabularyHint: '',
+                provider,
+                timeoutMs: PARTIAL_TIMEOUT_MS,
+              });
+              const text = result.text.trim();
+              if (text && !finalized && socket.readyState === 1) {
+                lastPartialBytes = snapshotBytes;
+                sendJson(socket, {
+                  type: 'partial',
+                  text,
+                  provider: result.provider ?? provider,
+                  bytes: snapshotBytes,
+                });
+              }
+              if (text) break;
+            } catch (error) {
+              request.log.debug({ err: error, provider }, 'live partial transcription attempt failed');
+            }
+          }
+        } catch (error) {
+          request.log.debug({ err: error }, 'live partial snapshot failed');
+        } finally {
+          void fs.promises.rm(snapshotWebm, { force: true }).catch(() => undefined);
+          void fs.promises.rm(snapshotWav, { force: true }).catch(() => undefined);
+          partialInFlight = false;
+        }
+      };
 
       const now = nowIso();
       fs.closeSync(fs.openSync(audioPath, 'a'));
@@ -273,12 +345,18 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
         .run();
 
       sendJson(socket, { type: 'ready', session_id: sessionId, meeting_id: item.id });
+      if (ctx.stt?.localWorker) {
+        partialTimer = setInterval(() => {
+          void runPartialPass();
+        }, PARTIAL_INTERVAL_MS);
+      }
 
       socket.on('error', () => {
         // close handler queues finalization
       });
 
       socket.on('close', () => {
+        cleanupPartial();
         if (!finalized) {
           try {
             queueLiveFinalize(ctx, sessionId, audioPath);
@@ -329,12 +407,13 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
               pendingSequence = null;
             }
           } else if (eventType === 'stop') {
+            finalized = true;
+            cleanupPartial();
             try {
               queueLiveFinalize(ctx, sessionId, audioPath);
             } catch {
               // finalization failures are surfaced through row status
             }
-            finalized = true;
             sendJson(socket, { type: 'status', status: 'finalizing' });
             sendJson(socket, { type: 'finalizing', meeting_id: item.id });
             socket.close(1000);
