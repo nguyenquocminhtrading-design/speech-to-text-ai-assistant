@@ -55,6 +55,15 @@ export class LocalWorkerClient implements SttProvider {
     return { available: false, url: this.baseUrl };
   }
 
+  async warmup(provider?: string): Promise<void> {
+    await fetch(`${this.baseUrl}/warmup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(provider ? { provider } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
   async transcribeChunk(input: SttChunkInput): Promise<ChunkResult> {
     let response: Response;
     try {

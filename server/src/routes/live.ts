@@ -12,12 +12,14 @@ import { HttpError } from '../lib/errors.js';
 import { parseWithSchema } from '../lib/http.js';
 import { liveSessionBodySchema } from '../schemas/requests.js';
 import { isRecord } from '../services/json.js';
+import { PcmPartialAccumulator, writePcmSnapshotWav } from '../services/live-partial.js';
 import { nowIso } from './transcriptions.js';
 
 const VALID_LANGUAGES = new Set(['vi', 'en', 'auto']);
 const VALID_TEMPLATE_SET = new Set<string>(VALID_TEMPLATES);
-const PARTIAL_INTERVAL_MS = 2800;
-const PARTIAL_TIMEOUT_MS = 12_000;
+const PARTIAL_FALLBACK_INTERVAL_MS = 2800;
+const PCM_PARTIAL_THROTTLE_MS = 650;
+const PARTIAL_TIMEOUT_MS = 10_000;
 
 export function selectPartialProviders(language: string): string[] {
   return language === 'en' ? ['local_whisper'] : ['local_zipformer', 'local_whisper'];
@@ -178,6 +180,9 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
         updatedAt: now,
       })
       .run();
+    if (languageRaw !== 'en') {
+      void ctx.stt?.localWorker?.warmup?.('local_zipformer').catch(() => undefined);
+    }
     return {
       session_id: sessionId,
       meeting_id: meetingId,
@@ -255,24 +260,118 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
       const { audioPath, manifestPath } = livePaths(ctx, item.id);
       const partialDir = path.join(path.dirname(audioPath), 'partial');
+      const pcmAccumulator = new PcmPartialAccumulator();
       let lastSequence = session.lastSequence ?? -1;
       let totalBytes = session.totalBytes ?? 0;
       let pendingSequence: number | null = null;
+      let pendingFrameType: 'audio' | 'pcm' | null = null;
+      let pendingPcmSampleRate = 16000;
       let finalized = false;
       let lastPartialBytes = 0;
       let partialInFlight = false;
+      let pcmDirty = false;
       let partialTimer: ReturnType<typeof setInterval> | null = null;
+      let pcmThrottleTimer: ReturnType<typeof setTimeout> | null = null;
 
       const cleanupPartial = () => {
         if (partialTimer) {
           clearInterval(partialTimer);
           partialTimer = null;
         }
+        if (pcmThrottleTimer) {
+          clearTimeout(pcmThrottleTimer);
+          pcmThrottleTimer = null;
+        }
+        pcmAccumulator.reset();
         void fs.promises.rm(partialDir, { recursive: true, force: true }).catch(() => undefined);
       };
 
-      const runPartialPass = async () => {
+      const transcribePartialFile = async (
+        wavPath: string,
+        language: string,
+      ): Promise<{ text: string; provider: string } | null> => {
+        const worker = ctx.stt?.localWorker;
+        if (!worker) return null;
+        for (const provider of selectPartialProviders(language)) {
+          if (finalized || socket.readyState !== 1) return null;
+          try {
+            const result = await worker.transcribeChunk({
+              path: wavPath,
+              language,
+              prompt: '',
+              vocabularyHint: '',
+              provider,
+              timeoutMs: PARTIAL_TIMEOUT_MS,
+            });
+            return { text: result.text.trim(), provider: result.provider ?? provider };
+          } catch (error) {
+            request.log.debug({ err: error, provider }, 'live partial transcription attempt failed');
+          }
+        }
+        return null;
+      };
+
+      const runPcmPartialPass = async () => {
         if (finalized || partialInFlight || socket.readyState !== 1) return;
+        if (!ctx.stt?.localWorker || !pcmAccumulator.hasEnoughNewAudio()) return;
+
+        partialInFlight = true;
+        pcmDirty = false;
+        const { pcm, totalBytes: snapBytes, shouldCommit } = pcmAccumulator.snapshotWindow();
+        const wavName = `pcm-${Date.now()}-${snapBytes}.wav`;
+        let wavPath: string | null = null;
+        try {
+          wavPath = await writePcmSnapshotWav(partialDir, wavName, pcm, pendingPcmSampleRate);
+          if (finalized || socket.readyState !== 1) return;
+          const language = session.language || 'auto';
+          const result = await transcribePartialFile(wavPath, language);
+          if (result && !finalized && socket.readyState === 1) {
+            const update = pcmAccumulator.applyResult(result.text, snapBytes, shouldCommit);
+            if (update.text) {
+              sendJson(socket, {
+                type: 'partial',
+                text: update.text,
+                committedLines: update.committedLines,
+                interim: update.interim,
+                provider: result.provider,
+                bytes: snapBytes,
+              });
+            }
+          }
+        } catch (error) {
+          request.log.debug({ err: error }, 'live pcm partial pass failed');
+        } finally {
+          if (wavPath) {
+            void fs.promises.rm(wavPath, { force: true }).catch(() => undefined);
+          }
+          partialInFlight = false;
+          if (pcmDirty && !finalized && socket.readyState === 1 && !pcmThrottleTimer) {
+            pcmThrottleTimer = setTimeout(() => {
+              pcmThrottleTimer = null;
+              void runPcmPartialPass();
+            }, PCM_PARTIAL_THROTTLE_MS);
+          }
+        }
+      };
+
+      const schedulePcmPartial = () => {
+        if (finalized || !ctx.stt?.localWorker) return;
+        pcmDirty = true;
+        if (partialInFlight || pcmThrottleTimer) return;
+        if (pcmAccumulator.lastTranscribedTotalBytes === 0 && pcmAccumulator.hasEnoughNewAudio()) {
+          void runPcmPartialPass();
+          return;
+        }
+        pcmThrottleTimer = setTimeout(() => {
+          pcmThrottleTimer = null;
+          void runPcmPartialPass();
+        }, PCM_PARTIAL_THROTTLE_MS);
+      };
+
+      const runWebmFallbackPartialPass = async () => {
+        if (finalized || partialInFlight || socket.readyState !== 1) return;
+        // Skip WebM snapshot fallback once PCM stream is active.
+        if (pcmAccumulator.totalBytes > 0) return;
         const worker = ctx.stt?.localWorker;
         if (!worker || totalBytes <= 0 || totalBytes <= lastPartialBytes) return;
 
@@ -290,31 +389,15 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
             : snapshotWebm;
           if (finalized || socket.readyState !== 1) return;
           const language = session.language || 'auto';
-          for (const provider of selectPartialProviders(language)) {
-            if (finalized || socket.readyState !== 1) return;
-            try {
-              const result = await worker.transcribeChunk({
-                path: wavPath,
-                language,
-                prompt: '',
-                vocabularyHint: '',
-                provider,
-                timeoutMs: PARTIAL_TIMEOUT_MS,
-              });
-              const text = result.text.trim();
-              if (text && !finalized && socket.readyState === 1) {
-                lastPartialBytes = snapshotBytes;
-                sendJson(socket, {
-                  type: 'partial',
-                  text,
-                  provider: result.provider ?? provider,
-                  bytes: snapshotBytes,
-                });
-              }
-              if (text) break;
-            } catch (error) {
-              request.log.debug({ err: error, provider }, 'live partial transcription attempt failed');
-            }
+          const result = await transcribePartialFile(wavPath, language);
+          if (result && !finalized && socket.readyState === 1) {
+            lastPartialBytes = snapshotBytes;
+            sendJson(socket, {
+              type: 'partial',
+              text: result.text,
+              provider: result.provider,
+              bytes: snapshotBytes,
+            });
           }
         } catch (error) {
           request.log.debug({ err: error }, 'live partial snapshot failed');
@@ -347,8 +430,8 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
       sendJson(socket, { type: 'ready', session_id: sessionId, meeting_id: item.id });
       if (ctx.stt?.localWorker) {
         partialTimer = setInterval(() => {
-          void runPartialPass();
-        }, PARTIAL_INTERVAL_MS);
+          void runWebmFallbackPartialPass();
+        }, PARTIAL_FALLBACK_INTERVAL_MS);
       }
 
       socket.on('error', () => {
@@ -395,6 +478,7 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
           if (eventType === 'ping') {
             sendJson(socket, { type: 'pong' });
           } else if (eventType === 'audio') {
+            pendingFrameType = 'audio';
             const rawSeq = event.sequence;
             if (typeof rawSeq === 'number' && Number.isInteger(rawSeq)) {
               pendingSequence = rawSeq;
@@ -405,6 +489,11 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
               pendingSequence = Number(rawSeq.trim());
             } else {
               pendingSequence = null;
+            }
+          } else if (eventType === 'pcm') {
+            pendingFrameType = 'pcm';
+            if (typeof event.sampleRate === 'number' && event.sampleRate >= 8000 && event.sampleRate <= 48000) {
+              pendingPcmSampleRate = Math.round(event.sampleRate);
             }
           } else if (eventType === 'stop') {
             finalized = true;
@@ -423,6 +512,13 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
         const data = buffer;
         if (data.length === 0) return;
+        if (pendingFrameType === 'pcm') {
+          pendingFrameType = null;
+          pcmAccumulator.append(data);
+          schedulePcmPartial();
+          return;
+        }
+        pendingFrameType = null;
         const seq =
           pendingSequence !== null ? pendingSequence : lastSequence + 1;
         pendingSequence = null;

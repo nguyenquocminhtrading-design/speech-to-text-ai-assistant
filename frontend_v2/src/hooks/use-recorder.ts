@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { wsUrl } from '@/lib/api';
 import { drainPendingAudioChunks } from '@/lib/chunk-flusher';
 import { getT } from '@/lib/i18n';
+import { startPcmTap, type PcmTapHandle } from '@/lib/pcm-tap';
 import {
   fetchMeeting,
   meetingKeys,
@@ -47,6 +48,8 @@ export function useRecorder() {
   const pendingChunksRef = useRef<Blob[]>([]);
   const flushingRef = useRef<Promise<void> | null>(null);
   const chunkSeqRef = useRef(0);
+  const pcmTapRef = useRef<PcmTapHandle | null>(null);
+  const pcmSeqRef = useRef(0);
   const stopWaitRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -240,7 +243,17 @@ export function useRecorder() {
           void flushPendingChunks();
         } else if (message.type === 'partial' && typeof message.text === 'string') {
           const partialText = message.text.trim();
-          if (partialText) {
+          const committedLines = Array.isArray(message.committedLines)
+            ? message.committedLines.filter((line): line is string => typeof line === 'string' && line.trim().length > 0)
+            : null;
+          const interim = typeof message.interim === 'string' ? message.interim.trim() : '';
+          if (committedLines !== null) {
+            finalTranscriptRef.current = [committedLines.join(' '), interim].filter(Boolean).join(' ').trim();
+            interimRef.current = interim;
+            const store = useAppStore.getState();
+            store.setFinalLines(committedLines);
+            store.setInterimText(interim);
+          } else if (partialText) {
             finalTranscriptRef.current = partialText;
             interimRef.current = '';
             const store = useAppStore.getState();
@@ -321,6 +334,28 @@ export function useRecorder() {
         .catch(() => {});
     }
 
+    pcmSeqRef.current = 0;
+    void startPcmTap(stream, (pcmBuffer) => {
+      const ws = wsRef.current;
+      if (!recordingRef.current || !ws || ws.readyState !== WebSocket.OPEN || !wsReadyRef.current) {
+        return;
+      }
+      try {
+        const seq = pcmSeqRef.current;
+        pcmSeqRef.current = seq + 1;
+        ws.send(JSON.stringify({ type: 'pcm', sequence: seq, sampleRate: 16000 }));
+        ws.send(pcmBuffer);
+      } catch {
+        // Ignore transient PCM tap send errors; MediaRecorder WebM stream remains intact.
+      }
+    }).then((handle) => {
+      if (!recordingRef.current) {
+        void handle?.stop();
+        return;
+      }
+      pcmTapRef.current = handle;
+    });
+
     let tick = 0;
     timerRef.current = setInterval(() => {
       tick += 1;
@@ -358,6 +393,11 @@ export function useRecorder() {
     }
     stopRequestedRef.current = true;
     recordingRef.current = false;
+    if (pcmTapRef.current) {
+      const tap = pcmTapRef.current;
+      pcmTapRef.current = null;
+      await tap.stop();
+    }
     const store = useAppStore.getState();
     store.setRecording(false);
     store.setShowCaptions(false);
