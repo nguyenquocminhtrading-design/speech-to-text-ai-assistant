@@ -236,7 +236,6 @@ describe('LocalWorkerClient (localhost fake worker)', () => {
           JSON.stringify({
             status: 'ok',
             gpu: { available: true, name: 'Fake GPU', vram_total_mb: 4096, vram_free_mb: 2048 },
-            local_whisper: { installed: true, model: 'small' },
             local_zipformer: { installed: true, model: 'zipformer', model_cached: true },
           }),
         );
@@ -288,7 +287,7 @@ describe('LocalWorkerClient (localhost fake worker)', () => {
       status: 'ok',
     });
     expect(health.gpu).toMatchObject({ available: true, name: 'Fake GPU' });
-    expect(health.local_whisper).toMatchObject({ installed: true, model: 'small' });
+    expect(health.local_zipformer).toMatchObject({ installed: true, model: 'zipformer' });
 
     const result = await client.transcribeChunk({
       path: '/tmp/chunk.mp3',

@@ -14,7 +14,6 @@ import SharedView from '@/components/SharedView';
 import Sidebar from '@/components/Sidebar';
 import TaskView from '@/components/TaskView';
 import TemplatesView from '@/components/TemplatesView';
-import VoiceKeyboardView from '@/components/VoiceKeyboardView';
 import { RecordDock } from '@/components/recording/RecordDock';
 import { useRecorder } from '@/hooks/use-recorder';
 import { fmtDuration } from '@/lib/api';
@@ -208,13 +207,6 @@ export default function Home() {
     void queryClient.invalidateQueries({ queryKey: meetingKeys.lists });
   };
 
-  const handleVoiceNoteSaved = (data: Meeting): void => {
-    queryClient.setQueryData(meetingKeys.detail(data.id), data);
-    setNavView('meetings');
-    selectMeeting(data.id);
-    toast.success(t.keyboardSaved);
-  };
-
   const handleUpload = (file: File, filename: string): void => {
     void recorder.uploadBlob(file, filename);
   };
@@ -386,10 +378,6 @@ export default function Home() {
           {navView === 'shared' && <SharedView t={t} uiLang={uiLang} onOpen={openMeeting} />}
 
           {navView === 'templates' && <TemplatesView t={t} />}
-
-          {navView === 'keyboard' && (
-            <VoiceKeyboardView t={t} formLang="auto" onSaved={handleVoiceNoteSaved} />
-          )}
 
           {navView === 'settings' && <SettingsView t={t} />}
         </div>

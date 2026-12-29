@@ -52,7 +52,6 @@ from providers import (
     unload_all,
     warmup_provider,
 )
-from providers.faster_whisper_gpu import cuda_device_count
 
 logger = logging.getLogger("stt_worker")
 
@@ -132,14 +131,7 @@ def probe_environment() -> dict[str, Any]:
                 }
     except Exception:
         logger.debug("nvidia-smi probe failed", exc_info=True)
-    cuda_count = 0
-    try:
-        cuda_count = int(cuda_device_count())
-    except Exception:  # noqa: BLE001 - CUDA probe is best effort
-        cuda_count = 0
-    if cuda_count > 0 and not gpu["available"]:
-        gpu["available"] = True
-    return {"gpu": gpu, "cuda_device_count": cuda_count}
+    return {"gpu": gpu, "cuda_device_count": 0}
 
 
 def _normalize_gpu(raw: Any) -> dict[str, Any]:
@@ -247,16 +239,6 @@ class WorkerApp:
             cuda_count = 0
         gpu = _normalize_gpu(self.environment.get("gpu"))
 
-        local_whisper = provider_health.get("local_whisper")
-        if not isinstance(local_whisper, dict):
-            local_whisper = {
-                "installed": False,
-                "model": self.config.whisper_model,
-                "model_cached": False,
-                "device": None,
-                "compute_type": None,
-                "cuda_device_count": cuda_count,
-            }
         local_zipformer = provider_health.get("local_zipformer")
         if not isinstance(local_zipformer, dict):
             local_zipformer = {
@@ -275,21 +257,16 @@ class WorkerApp:
             for name, info in provider_health.items()
             if isinstance(info, dict) and info.get("loaded")
         ]
-        device = local_whisper.get("device") or ("cuda" if cuda_count > 0 else "cpu")
-        compute_type = local_whisper.get("compute_type") or (
-            "int8_float16" if device == "cuda" else "int8"
-        )
         return {
             "status": "ok",
             "ok": True,
             "ready": True,
             "version": WORKER_VERSION,
             "uptime_seconds": round(time.time() - self.started_at, 3),
-            "device": device,
-            "compute_type": compute_type,
-            "cuda": {"available": cuda_count > 0, "device_count": cuda_count},
+            "device": "cpu",
+            "compute_type": "int8",
+            "cuda": {"available": False, "device_count": 0},
             "gpu": gpu,
-            "local_whisper": local_whisper,
             "local_zipformer": local_zipformer,
             "providers": list(self.providers.keys()),
             "provider_order": list(self.config.provider_order),

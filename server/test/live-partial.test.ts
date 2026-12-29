@@ -25,10 +25,10 @@ describe('live WS partial local STT', () => {
     removeDir(tmpDir);
   });
 
-  it('selects groq-first with local_zipformer fallback for vi/auto and local_whisper for en', () => {
+  it('selects groq-first with local_zipformer fallback for vi/auto and groq for en', () => {
     expect(selectPartialProviders('vi')).toEqual(['groq', 'local_zipformer']);
     expect(selectPartialProviders('auto')).toEqual(['groq', 'local_zipformer']);
-    expect(selectPartialProviders('en')).toEqual(['groq', 'local_whisper']);
+    expect(selectPartialProviders('en')).toEqual(['groq']);
   });
 
   it('LocalWorkerClient sends provider field when specified', async () => {

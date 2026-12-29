@@ -29,7 +29,7 @@ const PARTIAL_TIMEOUT_MS = 9_000;
 const GROQ_PARTIAL_COOLDOWN_MS = 30_000;
 
 export function selectPartialProviders(language: string): string[] {
-  return language === 'en' ? ['groq', 'local_whisper'] : ['groq', 'local_zipformer'];
+  return language === 'en' ? ['groq'] : ['groq', 'local_zipformer'];
 }
 
 function sendJson(socket: WebSocket, payload: unknown): void {

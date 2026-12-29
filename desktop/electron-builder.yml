@@ -27,18 +27,10 @@ extraResources:
     to: ffmpeg
 win:
   target:
-    - target: nsis
+    - target: portable
       arch:
         - x64
   icon: build/icon.ico
-  artifactName: Laxis-Setup-${version}.${ext}
-nsis:
-  oneClick: true
-  perMachine: false
-  createDesktopShortcut: true
-  createStartMenuShortcut: true
-  deleteAppDataOnUninstall: false
-  shortcutName: Laxis
-  runAfterFinish: false
+  artifactName: Laxis-Portable-${version}.${ext}
 npmRebuild: false
 asar: true

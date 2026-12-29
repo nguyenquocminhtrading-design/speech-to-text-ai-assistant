@@ -30,7 +30,7 @@ if (-not $WorkDir) { $WorkDir = Join-Path $ScriptDir "build" }
 $Entry = Join-Path $ScriptDir "worker.py"
 
 Write-Host "[build] Python: $Python"
-& $Python -c "import sys, PyInstaller, faster_whisper, ctranslate2, sherpa_onnx, soundfile, numpy; print('python', sys.version.split()[0], 'pyinstaller', PyInstaller.__version__)"
+& $Python -c "import sys, PyInstaller, sherpa_onnx, soundfile, numpy; print('python', sys.version.split()[0], 'pyinstaller', PyInstaller.__version__)"
 if ($LASTEXITCODE -ne 0) {
     throw "Missing build/runtime dependencies. Run: $Python -m pip install -r stt-worker/requirements.txt pyinstaller"
 }
@@ -51,23 +51,11 @@ $pyiArgs = @(
     "--hidden-import", "model_manager",
     "--hidden-import", "providers",
     "--hidden-import", "providers.base",
-    "--hidden-import", "providers.faster_whisper_gpu",
     "--hidden-import", "providers.sherpa_zipformer",
-    "--hidden-import", "faster_whisper",
-    "--hidden-import", "faster_whisper.transcribe",
-    "--hidden-import", "faster_whisper.vad",
-    "--hidden-import", "faster_whisper.audio",
-    "--hidden-import", "faster_whisper.tokenizer",
-    "--hidden-import", "faster_whisper.feature_extractor",
-    "--hidden-import", "ctranslate2",
-    "--hidden-import", "ctranslate2._ext",
     "--hidden-import", "sherpa_onnx",
     "--hidden-import", "sherpa_onnx.lib._sherpa_onnx",
-    "--collect-data", "faster_whisper",
-    "--collect-binaries", "ctranslate2",
     "--collect-binaries", "sherpa_onnx",
     "--hidden-import", "soundfile",
-    "--hidden-import", "av",
     "--hidden-import", "tokenizers",
     "--hidden-import", "huggingface_hub",
     "--hidden-import", "tqdm"
@@ -77,6 +65,7 @@ $pyiArgs = @(
 # Optional heavy packages pulled by transitive/optional imports (e.g. huggingface_hub
 # -> gradio -> diffusers -> torchvision) are excluded explicitly.
 $excludeModules = @(
+    "faster_whisper", "ctranslate2", "av",
     "torch", "torchvision", "torchaudio", "torchtext", "functorch",
     "transformers", "accelerate", "datasets", "diffusers", "safetensors",
     "tensorflow", "keras", "tf_keras", "tensorboard", "tensorboardX", "ml_dtypes",

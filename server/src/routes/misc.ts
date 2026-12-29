@@ -17,21 +17,24 @@ export async function miscRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
   app.get('/api/usage', async () => {
     const now = new Date();
-    const monthStart = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0),
+    const dayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0),
     );
-    const monthStartSql = monthStart.toISOString().slice(0, 19).replace('T', ' ');
+    const nextDayStart = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const dayStartSql = dayStart.toISOString().slice(0, 19).replace('T', ' ');
     const row = ctx.sqlite
       .prepare(
         `SELECT COALESCE(SUM(duration_seconds), 0) AS total
          FROM transcriptions
          WHERE datetime(created_at) >= datetime(?)`,
       )
-      .get(monthStartSql) as { total: number } | undefined;
+      .get(dayStartSql) as { total: number } | undefined;
     const totalSeconds = Number(row?.total ?? 0);
     return {
       minutes_used: Math.trunc(totalSeconds / 60),
-      minutes_limit: 300,
+      minutes_limit: ctx.config.groqUsageLimitMinutes,
+      window: 'day',
+      resets_at: nextDayStart.toISOString(),
     };
   });
 }

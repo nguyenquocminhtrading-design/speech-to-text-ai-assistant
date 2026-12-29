@@ -189,10 +189,7 @@ async function startServices(): Promise<{ apiPort: number; uiPort: number }> {
     STT_WORKER_HOST: '127.0.0.1',
     STT_WORKER_PORT: String(workerPort),
     STT_WORKER_MODELS_DIR: modelsDir,
-    STT_WORKER_PROVIDER_ORDER: process.env.STT_WORKER_PROVIDER_ORDER || 'local_whisper,local_zipformer',
-    LOCAL_WHISPER_MODEL: process.env.LOCAL_WHISPER_MODEL || 'small',
-    LOCAL_WHISPER_DEVICE: process.env.LOCAL_WHISPER_DEVICE || 'cpu',
-    LOCAL_WHISPER_COMPUTE_TYPE: process.env.LOCAL_WHISPER_COMPUTE_TYPE || 'int8',
+    STT_WORKER_PROVIDER_ORDER: process.env.STT_WORKER_PROVIDER_ORDER || 'local_zipformer',
   };
   if (fs.existsSync(workerExe)) {
     startChild('stt-worker', workerExe, ['--port', String(workerPort)], path.dirname(workerExe), workerEnv);

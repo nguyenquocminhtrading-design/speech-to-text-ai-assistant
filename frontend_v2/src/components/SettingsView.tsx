@@ -34,7 +34,6 @@ function formatMb(mb: number | null | undefined): string {
 
 function providerName(id: string, t: Translation): string {
   if (id === 'groq') return 'Groq';
-  if (id === 'local_whisper') return t.healthLocalWhisper;
   if (id === 'local_zipformer') return t.healthLocalZipformer;
   return id;
 }
@@ -63,7 +62,6 @@ export default function SettingsView({ t }: SettingsViewProps) {
   const order = stt?.order ?? [];
   const groqConfigured = stt?.groq_configured ?? health?.stt_configured ?? false;
   const gpu = stt?.gpu;
-  const whisper = stt?.local_whisper;
   const zipformer = stt?.local_zipformer;
 
   return (
@@ -243,46 +241,6 @@ export default function SettingsView({ t }: SettingsViewProps) {
                       </>
                     ) : (
                       <p className="text-sm text-slate-500">{t.healthGpuUnavailable}</p>
-                    )}
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-                        <HardDrive className="h-4 w-4" />
-                      </span>
-                      {t.healthLocalWhisper}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm">
-                    <div className="flex flex-wrap gap-1.5">
-                      <Badge variant={whisper?.installed ? 'success' : 'secondary'}>
-                        {whisper?.installed ? t.healthInstalled : t.healthNotInstalled}
-                      </Badge>
-                      <Badge variant={whisper?.model_cached ? 'success' : 'warning'}>
-                        {whisper?.model_cached ? t.healthModelCached : t.healthModelMissing}
-                      </Badge>
-                    </div>
-                    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                      <dt className="text-slate-400">{t.healthModel}</dt>
-                      <dd className="font-medium text-slate-700">{whisper?.model ?? '—'}</dd>
-                      <dt className="text-slate-400">{t.healthDevice}</dt>
-                      <dd className="font-medium text-slate-700">{whisper?.device ?? '—'}</dd>
-                      <dt className="text-slate-400">{t.healthCompute}</dt>
-                      <dd className="font-medium text-slate-700">{whisper?.compute_type ?? '—'}</dd>
-                      <dt className="text-slate-400">CUDA</dt>
-                      <dd className="font-medium text-slate-700">
-                        {typeof whisper?.cuda_device_count === 'number'
-                          ? whisper.cuda_device_count
-                          : '—'}
-                      </dd>
-                    </dl>
-                    {whisper?.error && (
-                      <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
-                        {whisper.error}
-                      </p>
                     )}
                   </CardContent>
                 </Card>

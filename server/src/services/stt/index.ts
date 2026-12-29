@@ -90,8 +90,6 @@ export function buildSttRuntime(
     ['groq', groqProvider],
     ['local_worker', localOverride],
     ['local', localOverride],
-    ['local_whisper', localOverride],
-    ['local_gpu', localOverride],
     ['local_zipformer', localOverride],
     ['zipformer', localOverride],
   ]);
@@ -181,18 +179,6 @@ export function buildSttRuntime(
         }
       : await queryGpu(config);
 
-    const localWhisper =
-      workerData && isRecord(workerData.local_whisper)
-        ? workerData.local_whisper
-        : {
-            installed: false,
-            model: config.localWhisperModel,
-            model_cached: false,
-            device: null,
-            compute_type: null,
-            cuda_device_count: gpu.available ? 1 : 0,
-          };
-
     const modelDir = path.join(config.modelsDir, config.localZipformerModel);
     const modelCached = ZIPFORMER_FILES.every((file) => fs.existsSync(path.join(modelDir, file)));
     const localZipformer =
@@ -210,7 +196,6 @@ export function buildSttRuntime(
       groq_configured: Boolean(config.groqApiKey || config.openaiApiKey),
       groq_models: config.groqModels,
       gpu,
-      local_whisper: localWhisper,
       local_zipformer: localZipformer,
       local_worker: { available: workerAvailable, url: config.localWorkerUrl },
     };

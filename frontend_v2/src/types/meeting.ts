@@ -30,7 +30,6 @@ export type NavView =
   | 'folders'
   | 'shared'
   | 'templates'
-  | 'keyboard'
   | 'settings';
 
 export type DetailTab = 'notes' | 'tasks' | 'mindmap' | 'minute';
@@ -117,6 +116,8 @@ export interface TaskItem {
 export interface UsageResponse {
   minutes_used: number;
   minutes_limit: number;
+  window?: string;
+  resets_at?: string;
 }
 
 export interface FolderEntry {
@@ -143,16 +144,6 @@ export interface GpuInfo {
   vram_free_mb?: number | null;
 }
 
-export interface LocalWhisperHealth {
-  installed: boolean;
-  model?: string;
-  model_cached?: boolean;
-  device?: string | null;
-  compute_type?: string | null;
-  cuda_device_count?: number;
-  error?: string;
-}
-
 export interface LocalZipformerHealth {
   installed: boolean;
   model?: string;
@@ -166,7 +157,6 @@ export interface SttHealth {
   groq_configured?: boolean;
   groq_models?: string[];
   gpu?: GpuInfo;
-  local_whisper?: LocalWhisperHealth;
   local_zipformer?: LocalZipformerHealth;
   error?: string;
 }

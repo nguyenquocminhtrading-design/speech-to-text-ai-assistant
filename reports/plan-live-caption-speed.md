@@ -43,5 +43,17 @@
   - **Playwright Live UI (10s fake mic, Groq-first):** `first_partial_ms = 2181 ms`, `partial_count = 4`, `provider = "groq"`, `still_placeholder = false`, `console_errors = []`, sau stop `completed = true`, `groq / cloud`, insights OK.
   - **Upload 2x WAV + `/ask`:** Upload 1 `11108 ms`, Upload 2 `1616 ms`, `has_summary = true`, `ask_ok = true`.
   - **Stream 60s Groq-first:** `total_partials = 29`, `first_partial_s = 2.11 s`, early cadence `~2.0 s` (`groq`); khi gặp rate-limit ở cuối phiên tự động chuyển sang `local_zipformer` với cadence `~1.0 s` (`55.21 -> 60.32 s`), không treo.
-  - **Fallback khi Groq lỗi (`GROQ_BASE_URL` invalid):** Upload completed `2814 ms`; live PCM stream `first_partial_s = 1.66 s`, `providers = ["local_zipformer"]`, cadence `~1.0 s`.
+  ## Phase L5 — Tinh gọn (bỏ Voice Keyboard & `local_whisper`, chỉ giữ `local_zipformer` + Portable)
+- **Đã bỏ:**
+  - Trang `"Bàn phím giọng nói"` (`VoiceKeyboardView.tsx`, `types/speech.ts`, nav item `'keyboard'`).
+  - Provider `local_whisper` / `faster-whisper` (`stt-worker/providers/faster_whisper_gpu.py`, env `LOCAL_WHISPER_*`, card Local Whisper trong Settings, `selectPartialProviders('en')` chỉ dùng `['groq']`).
+  - Target `nsis` trong `desktop/electron-builder.yml` và `desktop/build-installer.ps1` (chỉ đóng gói `Laxis-Portable-${version}.${ext}`).
+- **Dung lượng `stt-worker` onedir:** Giảm từ `294.2 MB` xuống còn **`136.1 MB`** (`stt-worker.exe` `18.9 MB`).
+- **Verify sau tinh gọn:**
+  - `stt-worker` pytest: `22 passed, 24 subtests passed`.
+  - `server` vitest: `59 passed` (`9` files), `typecheck` & `build` PASS.
+  - `frontend_v2`: `3` tests passed, `tsc --noEmit`, `eslint`, `next build` PASS.
+  - Playwright UI: `has_keyboard_nav=false`, `has_groq_api_usage=true`, `has_120_limit=true`, `settings_has_local_whisper=false`, `first_partial_ms=2199 ms`, `groq / cloud`, insights OK, `console_errors=[]`.
+  - `verify_groq_first_e2e.py`: Upload Groq 2x (`1641 ms`, `1942 ms`), `ask_ok=true`, stream 60s `35` partials (`first_partial_s=1.98s`), fallback `local_zipformer` upload `723 ms` & live `first_partial_s=1.67s`.
+
 

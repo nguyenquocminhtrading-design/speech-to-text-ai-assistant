@@ -28,7 +28,6 @@ import model_manager
 import worker
 from config import WORKER_VERSION, WorkerConfig
 from providers import (
-    FasterWhisperProvider,
     ProviderError,
     ProviderUnavailable,
     ZipformerProvider,
@@ -243,23 +242,13 @@ class HealthAndProtocolTests(WorkerServerTestCase):
                 "vram_free_mb": 2048,
             },
         )
-        self.assertEqual(data["cuda"], {"available": True, "device_count": 1})
-        lw = data["local_whisper"]
-        for key in (
-            "installed",
-            "model",
-            "model_cached",
-            "device",
-            "compute_type",
-            "cuda_device_count",
-            "loaded",
-        ):
-            self.assertIn(key, lw)
+        self.assertEqual(data["cuda"], {"available": False, "device_count": 0})
+        self.assertNotIn("local_whisper", data)
         lz = data["local_zipformer"]
         for key in ("installed", "model", "model_cached", "model_dir", "loaded"):
             self.assertIn(key, lz)
-        self.assertEqual(data["device"], "cuda")
-        self.assertEqual(data["compute_type"], "int8_float16")
+        self.assertEqual(data["device"], "cpu")
+        self.assertEqual(data["compute_type"], "int8")
         self.assertEqual(data["loaded_models"], [])
         self.assertIn("models_dir", data)
         self.assertNotIn("health-secret-token", json.dumps(data))
@@ -274,21 +263,7 @@ class HealthAndProtocolTests(WorkerServerTestCase):
         self.assertEqual(status, 200)
         self.assertFalse(data["gpu"]["available"])
         self.assertEqual(data["cuda"], {"available": False, "device_count": 0})
-        lw = data["local_whisper"]
-        self.assertEqual(
-            set(lw)
-            >= {
-                "installed",
-                "model",
-                "model_cached",
-                "device",
-                "compute_type",
-                "cuda_device_count",
-            },
-            True,
-        )
-        self.assertIs(lw["installed"], False)
-        self.assertEqual(lw["cuda_device_count"], 0)
+        self.assertNotIn("local_whisper", data)
         lz = data["local_zipformer"]
         self.assertIs(lz["installed"], False)
         self.assertIn("model_dir", lz)
@@ -296,11 +271,8 @@ class HealthAndProtocolTests(WorkerServerTestCase):
         self.assertEqual(data["compute_type"], "int8")
 
     def test_transcribe_success_request_and_response_shape(self) -> None:
-        whisper = FakeProvider("local_whisper", health=whisper_health())
         zipformer = FakeProvider("local_zipformer", health=zipformer_health())
-        app = self.make_app(
-            providers={"local_whisper": whisper, "local_zipformer": zipformer}
-        )
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         status, data, _ = http_json(
             base_url + "/transcribe",
@@ -311,13 +283,13 @@ class HealthAndProtocolTests(WorkerServerTestCase):
                 "prompt": "hello",
                 "vocabularyHint": "API backend",
                 "model": "base",
-                "device": "cuda",
-                "computeType": "int8_float16",
+                "device": "cpu",
+                "computeType": "int8",
             },
         )
         self.assertEqual(status, 200)
-        self.assertEqual(data["text"], "text from local_whisper")
-        self.assertEqual(data["provider"], "local_whisper")
+        self.assertEqual(data["text"], "text from local_zipformer")
+        self.assertEqual(data["provider"], "local_zipformer")
         self.assertEqual(data["model"], "fake-model")
         self.assertEqual(data["device"], "cpu")
         self.assertEqual(data["language"], "vi")
@@ -329,24 +301,23 @@ class HealthAndProtocolTests(WorkerServerTestCase):
             {
                 "start": 0.0,
                 "end": 1.25,
-                "text": "text from local_whisper",
+                "text": "text from local_zipformer",
                 "speaker": "Speaker 1",
             },
         )
-        transcribe_calls = [c for c in whisper.calls if c[0] == "transcribe"]
+        transcribe_calls = [c for c in zipformer.calls if c[0] == "transcribe"]
         self.assertEqual(len(transcribe_calls), 1)
         kwargs = transcribe_calls[0][1]
         self.assertEqual(kwargs["path"], str(self.audio))
         self.assertEqual(kwargs["language"], "vi")
         self.assertEqual(kwargs["prompt"], "hello API backend")
         self.assertEqual(kwargs["model"], "base")
-        self.assertEqual(kwargs["device"], "cuda")
-        self.assertEqual(kwargs["compute_type"], "int8_float16")
-        self.assertEqual([c for c in zipformer.calls if c[0] == "transcribe"], [])
+        self.assertEqual(kwargs["device"], "cpu")
+        self.assertEqual(kwargs["compute_type"], "int8")
 
     def test_transcribe_validation_errors(self) -> None:
-        whisper = FakeProvider("local_whisper", health=whisper_health())
-        app = self.make_app(providers={"local_whisper": whisper})
+        zipformer = FakeProvider("local_zipformer", health=zipformer_health())
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         empty_file = Path(self.tmp.name) / "empty.wav"
         empty_file.write_bytes(b"")
@@ -418,7 +389,7 @@ class HealthAndProtocolTests(WorkerServerTestCase):
                 self.assertEqual(status, 400, msg=f"{label}: {data}")
                 self.assertIsInstance(data, dict)
                 self.assertIn("error", data)
-        self.assertEqual([c for c in whisper.calls if c[0] == "transcribe"], [])
+        self.assertEqual([c for c in zipformer.calls if c[0] == "transcribe"], [])
 
     def test_transcribe_oversized_body_returns_413(self) -> None:
         app = self.make_app()
@@ -470,8 +441,8 @@ class HealthAndProtocolTests(WorkerServerTestCase):
 
     def test_token_auth(self) -> None:
         self.token = "top-secret-token"
-        whisper = FakeProvider("local_whisper", health=whisper_health())
-        app = self.make_app(providers={"local_whisper": whisper})
+        zipformer = FakeProvider("local_zipformer", health=zipformer_health())
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         body = {
             "audioPath": str(self.audio),
@@ -522,53 +493,9 @@ class HealthAndProtocolTests(WorkerServerTestCase):
         self.assertEqual(status, 200)
         self.assertIs(data["ok"], True)
 
-    def test_fallback_whisper_failure_uses_zipformer(self) -> None:
-        whisper = FakeProvider(
-            "local_whisper",
-            error=ProviderError("local_whisper", "simulated CUDA failure"),
-            health=whisper_health(),
-        )
-        zipformer = FakeProvider(
-            "local_zipformer",
-            result={
-                "text": "zipformer text",
-                "segments": [
-                    {
-                        "start": 0.1,
-                        "end": 0.9,
-                        "text": "zipformer text",
-                        "speaker": "Speaker 1",
-                    }
-                ],
-                "language": "vi",
-                "provider": "local_zipformer",
-                "model": model_manager.DEFAULT_ZIPFORMER_MODEL,
-                "device": "cpu",
-            },
-            health=zipformer_health(),
-        )
-        app = self.make_app(
-            providers={"local_whisper": whisper, "local_zipformer": zipformer}
-        )
-        base_url, _ = self.start(app)
-        status, data, _ = http_json(
-            base_url + "/transcribe",
-            method="POST",
-            body={"audioPath": str(self.audio), "language": "vi"},
-        )
-        self.assertEqual(status, 200)
-        self.assertEqual(data["provider"], "local_zipformer")
-        self.assertEqual(data["text"], "zipformer text")
-        self.assertEqual(data["device"], "cpu")
-        self.assertEqual(len([c for c in whisper.calls if c[0] == "transcribe"]), 1)
-        self.assertEqual(len([c for c in zipformer.calls if c[0] == "transcribe"]), 1)
-
     def test_all_providers_unavailable_returns_503(self) -> None:
-        whisper = FakeProvider("local_whisper", available=False)
         zipformer = FakeProvider("local_zipformer", available=False)
-        app = self.make_app(
-            providers={"local_whisper": whisper, "local_zipformer": zipformer}
-        )
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         status, data, _ = http_json(
             base_url + "/transcribe",
@@ -577,19 +504,13 @@ class HealthAndProtocolTests(WorkerServerTestCase):
         )
         self.assertEqual(status, 503)
         self.assertIn("error", data)
-        self.assertEqual([c for c in whisper.calls if c[0] == "transcribe"], [])
         self.assertEqual([c for c in zipformer.calls if c[0] == "transcribe"], [])
 
     def test_all_providers_fail_returns_500(self) -> None:
-        whisper = FakeProvider(
-            "local_whisper", error=ProviderError("local_whisper", "boom-whisper")
-        )
         zipformer = FakeProvider(
             "local_zipformer", error=ProviderError("local_zipformer", "boom-zipformer")
         )
-        app = self.make_app(
-            providers={"local_whisper": whisper, "local_zipformer": zipformer}
-        )
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         status, data, _ = http_json(
             base_url + "/transcribe",
@@ -600,11 +521,8 @@ class HealthAndProtocolTests(WorkerServerTestCase):
         self.assertIn("boom", data["error"])
 
     def test_explicit_provider_does_not_fall_back(self) -> None:
-        whisper = FakeProvider("local_whisper", health=whisper_health())
         zipformer = FakeProvider("local_zipformer", health=zipformer_health())
-        app = self.make_app(
-            providers={"local_whisper": whisper, "local_zipformer": zipformer}
-        )
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         status, data, _ = http_json(
             base_url + "/transcribe",
@@ -616,22 +534,18 @@ class HealthAndProtocolTests(WorkerServerTestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(data["provider"], "local_zipformer")
-        self.assertEqual([c for c in whisper.calls if c[0] == "transcribe"], [])
         self.assertEqual(len([c for c in zipformer.calls if c[0] == "transcribe"]), 1)
 
     def test_warmup_and_unload(self) -> None:
-        whisper = FakeProvider("local_whisper", health=whisper_health())
         zipformer = FakeProvider("local_zipformer", health=zipformer_health())
-        app = self.make_app(
-            providers={"local_whisper": whisper, "local_zipformer": zipformer}
-        )
+        app = self.make_app(providers={"local_zipformer": zipformer})
         base_url, _ = self.start(app)
         status, data, _ = http_json(base_url + "/warmup", method="POST")
         self.assertEqual(status, 200)
         self.assertIs(data["ok"], True)
-        self.assertEqual(data["provider"], "local_whisper")
+        self.assertEqual(data["provider"], "local_zipformer")
         self.assertIsInstance(data["elapsedMs"], int)
-        self.assertEqual(len(whisper.warmup_calls), 1)
+        self.assertEqual(len(zipformer.warmup_calls), 1)
 
         status, data, _ = http_json(
             base_url + "/warmup",
@@ -648,23 +562,22 @@ class HealthAndProtocolTests(WorkerServerTestCase):
             data,
             {
                 "ok": True,
-                "unloaded": ["local_whisper", "local_zipformer"],
+                "unloaded": ["local_zipformer"],
                 "loaded_models": [],
             },
         )
-        self.assertEqual(whisper.unloaded, 1)
         self.assertEqual(zipformer.unloaded, 1)
 
         status, data, _ = http_json(
             base_url + "/warmup",
             method="POST",
-            body={"provider": "local_whisper", "device": "bad"},
+            body={"provider": "local_zipformer", "device": "bad"},
         )
         self.assertEqual(status, 400)
 
     def test_warmup_unavailable_returns_503(self) -> None:
         app = self.make_app(
-            providers={"local_whisper": FakeProvider("local_whisper", available=False)}
+            providers={"local_zipformer": FakeProvider("local_zipformer", available=False)}
         )
         base_url, _ = self.start(app)
         status, data, _ = http_json(base_url + "/warmup", method="POST")
@@ -686,7 +599,7 @@ class ConfigAndModelManagerTests(unittest.TestCase):
                 "STT_WORKER_PORT": "18765",
                 "STT_WORKER_TOKEN": "tkn",
                 "LOCAL_WHISPER_MODEL": "base",
-                "STT_WORKER_PROVIDER_ORDER": "local_zipformer,local_whisper",
+                "STT_WORKER_PROVIDER_ORDER": "local_zipformer",
                 "STT_WORKER_HOST": "localhost",
                 "STT_WORKER_ALLOW_DOWNLOAD": "1",
                 "LOCAL_WHISPER_DEVICE": "CPU",
@@ -696,14 +609,14 @@ class ConfigAndModelManagerTests(unittest.TestCase):
         self.assertEqual(cfg.port, 18765)
         self.assertEqual(cfg.token, "tkn")
         self.assertEqual(cfg.whisper_model, "base")
-        self.assertEqual(cfg.provider_order, ("local_zipformer", "local_whisper"))
+        self.assertEqual(cfg.provider_order, ("local_zipformer",))
         self.assertTrue(cfg.allow_download)
         self.assertEqual(cfg.whisper_device, "cpu")
 
         defaults = WorkerConfig.from_env({})
         self.assertEqual(defaults.host, "127.0.0.1")
         self.assertEqual(defaults.port, 8765)
-        self.assertEqual(defaults.provider_order, ("local_whisper", "local_zipformer"))
+        self.assertEqual(defaults.provider_order, ("local_zipformer",))
         self.assertEqual(defaults.whisper_compute_type, "auto")
 
         for bad in (
@@ -852,259 +765,6 @@ class ProviderLogicTests(unittest.TestCase):
             provider.transcribe(str(self.audio))
         with self.assertRaises(ProviderUnavailable):
             provider.warmup()
-
-    def test_faster_whisper_device_resolution(self) -> None:
-        class ProbeProvider(FasterWhisperProvider):
-            def __init__(self, config: WorkerConfig, cuda: int) -> None:
-                super().__init__(config)
-                self.cuda = cuda
-
-            def _cuda_count(self) -> int:
-                return self.cuda
-
-        auto_cpu = ProbeProvider(WorkerConfig(whisper_device="auto"), 0)
-        self.assertEqual(auto_cpu._resolve_device(), ("cpu", "int8"))
-        auto_gpu = ProbeProvider(WorkerConfig(whisper_device="auto"), 1)
-        self.assertEqual(auto_gpu._resolve_device(), ("cuda", "int8_float16"))
-        explicit_cpu = ProbeProvider(
-            WorkerConfig(whisper_device="auto", whisper_compute_type="auto"), 1
-        )
-        self.assertEqual(explicit_cpu._resolve_device("cpu", None), ("cpu", "int8"))
-        self.assertEqual(
-            explicit_cpu._resolve_device("cuda", "float16"),
-            ("cuda", "float16"),
-        )
-        self.assertEqual(
-            explicit_cpu._resolve_device("auto", "int8_float32"),
-            ("cuda", "int8_float32"),
-        )
-
-    def test_faster_whisper_health_fields(self) -> None:
-        class ProbeProvider(FasterWhisperProvider):
-            def is_available(self) -> bool:
-                return True
-
-            def _cuda_count(self) -> int:
-                return 1
-
-        config = WorkerConfig(
-            whisper_model="base",
-            whisper_model_dir=self.root / "models",
-        )
-        health = ProbeProvider(config).health()
-        for key in (
-            "installed",
-            "model",
-            "model_cached",
-            "effective_model",
-            "device",
-            "compute_type",
-            "cuda_device_count",
-            "loaded",
-            "loaded_models",
-        ):
-            self.assertIn(key, health)
-        self.assertEqual(health["model"], "base")
-        self.assertEqual(health["device"], "cuda")
-        self.assertEqual(health["compute_type"], "int8_float16")
-        self.assertEqual(health["cuda_device_count"], 1)
-        self.assertIs(health["loaded"], False)
-
-    def test_faster_whisper_cuda_load_failure_falls_back_to_cpu(self) -> None:
-        class FakeModel:
-            def __init__(self, device: str) -> None:
-                self.device = device
-                self.kwargs: dict | None = None
-
-            def transcribe(self, path: str, **kwargs: object):
-                self.kwargs = kwargs
-                seg = SimpleNamespace(text=" xin chào ", start=0.0, end=1.2)
-                info = SimpleNamespace(language="vi")
-                return iter([seg]), info
-
-        class FallbackProvider(FasterWhisperProvider):
-            def __init__(self, config: WorkerConfig) -> None:
-                super().__init__(config)
-                self.attempts: list[tuple[str, str, str]] = []
-                self.models: list[FakeModel] = []
-                self.cleared = 0
-
-            def is_available(self) -> bool:
-                return True
-
-            def _cuda_count(self) -> int:
-                return 1
-
-            def _load_model(self, model_name: str, device: str, compute: str):
-                self.attempts.append((model_name, device, compute))
-                if device == "cuda":
-                    raise RuntimeError("CUDA out of memory")
-                model = FakeModel(device)
-                self.models.append(model)
-                return model
-
-            def _clear_models(self) -> None:
-                super()._clear_models()
-                self.cleared += 1
-
-        config = WorkerConfig(
-            whisper_model="base",
-            whisper_model_dir=self.root / "models",
-            whisper_beam_size=5,
-            whisper_vad_filter=True,
-        )
-        provider = FallbackProvider(config)
-        result = provider.transcribe(
-            str(self.audio),
-            language="vi",
-            prompt="meeting prompt",
-            device="cuda",
-            compute_type="int8_float16",
-        )
-        self.assertEqual(result["device"], "cpu")
-        self.assertEqual(result["compute_type"], "int8")
-        self.assertEqual(result["provider"], "local_whisper")
-        self.assertEqual(result["model"], "base")
-        self.assertEqual(result["text"], "xin chào")
-        self.assertEqual(result["segments"][0]["speaker"], "Speaker 1")
-        self.assertEqual(
-            provider.attempts,
-            [
-                ("base", "cuda", "int8_float16"),
-                ("base", "cpu", "int8"),
-            ],
-        )
-        self.assertGreaterEqual(provider.cleared, 1)
-        self.assertEqual(len(provider.models), 1)
-        model = provider.models[0]
-        self.assertEqual(model.device, "cpu")
-        assert model.kwargs is not None
-        self.assertEqual(model.kwargs["language"], "vi")
-        self.assertEqual(model.kwargs["beam_size"], 5)
-        self.assertIs(model.kwargs["vad_filter"], True)
-        self.assertEqual(model.kwargs["initial_prompt"], "meeting prompt")
-        self.assertIs(model.kwargs["condition_on_previous_text"], False)
-        # Auto language passes None so Whisper detects it.
-        self.assertEqual(provider.loaded_models()[0]["device"], "cpu")
-        provider.unload()
-        self.assertEqual(provider.loaded_models(), [])
-
-    def test_faster_whisper_cuda_transcribe_error_falls_back_to_cpu(self) -> None:
-        class FakeModel:
-            def __init__(self, device: str) -> None:
-                self.device = device
-
-            def transcribe(self, path: str, **kwargs: object):
-                if self.device == "cuda":
-                    raise RuntimeError("CUDA failed with error out of memory")
-                seg = SimpleNamespace(text="ok", start=0.0, end=0.5)
-                return iter([seg]), SimpleNamespace(language="vi")
-
-        class FallbackProvider(FasterWhisperProvider):
-            def __init__(self, config: WorkerConfig) -> None:
-                super().__init__(config)
-                self.attempts: list[tuple[str, str]] = []
-
-            def is_available(self) -> bool:
-                return True
-
-            def _cuda_count(self) -> int:
-                return 1
-
-            def _load_model(self, model_name: str, device: str, compute: str):
-                self.attempts.append((device, compute))
-                return FakeModel(device)
-
-            def _clear_models(self) -> None:
-                super()._clear_models()
-
-        provider = FallbackProvider(
-            WorkerConfig(whisper_model="base", whisper_model_dir=self.root / "m")
-        )
-        result = provider.transcribe(str(self.audio), language="vi")
-        self.assertEqual(result["device"], "cpu")
-        self.assertEqual(result["text"], "ok")
-        self.assertEqual(provider.attempts, [("cuda", "int8_float16"), ("cpu", "int8")])
-
-    def test_faster_whisper_cuda_failure_disables_cuda_for_subsequent_requests(self) -> None:
-        class FakeModel:
-            def __init__(self, device: str) -> None:
-                self.device = device
-
-            def transcribe(self, path: str, **kwargs: object):
-                if self.device == "cuda":
-                    raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
-                seg = SimpleNamespace(text="ok", start=0.0, end=0.5)
-                return iter([seg]), SimpleNamespace(language="vi")
-
-        class StickyFallbackProvider(FasterWhisperProvider):
-            def __init__(self, config: WorkerConfig) -> None:
-                super().__init__(config)
-                self.attempts: list[tuple[str, str]] = []
-
-            def is_available(self) -> bool:
-                return True
-
-            def _cuda_count(self) -> int:
-                return 1
-
-            def _load_model(self, model_name: str, device: str, compute: str):
-                self.attempts.append((device, compute))
-                return FakeModel(device)
-
-        provider = StickyFallbackProvider(
-            WorkerConfig(whisper_model="base", whisper_model_dir=self.root / "m")
-        )
-        first = provider.transcribe(str(self.audio), language="vi")
-        second = provider.transcribe(str(self.audio), language="vi")
-        third = provider.transcribe(
-            str(self.audio), language="vi", device="cuda", compute_type="int8_float16"
-        )
-        self.assertEqual(first["device"], "cpu")
-        self.assertEqual(second["device"], "cpu")
-        self.assertEqual(third["device"], "cpu")
-        self.assertEqual(third["compute_type"], "int8")
-        self.assertEqual(
-            provider.attempts,
-            [("cuda", "int8_float16"), ("cpu", "int8")],
-        )
-        self.assertEqual(provider.health()["device"], "cpu")
-
-    def test_faster_whisper_all_attempts_fail_raises(self) -> None:
-        class FailingProvider(FasterWhisperProvider):
-            def is_available(self) -> bool:
-                return True
-
-            def _cuda_count(self) -> int:
-                return 1
-
-            def _load_model(self, model_name: str, device: str, compute: str):
-                raise RuntimeError(f"cannot load on {device}")
-
-        provider = FailingProvider(
-            WorkerConfig(
-                whisper_model="base",
-                whisper_model_dir=self.root / "missing",
-                whisper_device="cuda",
-            )
-        )
-        with self.assertRaises(ProviderError) as ctx:
-            provider.transcribe(str(self.audio))
-        self.assertIn("cpu", str(ctx.exception))
-        with self.assertRaises(ProviderError):
-            provider.warmup()
-
-    def test_faster_whisper_not_installed_raises_unavailable(self) -> None:
-        class NotInstalled(FasterWhisperProvider):
-            def is_available(self) -> bool:
-                return False
-
-        provider = NotInstalled(WorkerConfig())
-        with self.assertRaises(ProviderUnavailable):
-            provider.transcribe(str(self.audio))
-        health = provider.health()
-        self.assertIs(health["installed"], False)
-        self.assertIsNone(health["device"])
 
 
 class DownloadResumeTests(unittest.TestCase):

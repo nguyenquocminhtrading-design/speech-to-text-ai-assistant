@@ -84,7 +84,7 @@ describe('API parity (Node Fastify server)', () => {
     expect(gpu).toHaveProperty('name');
     expect(gpu).toHaveProperty('vram_total_mb');
     expect(gpu).toHaveProperty('vram_free_mb');
-    expect(sttHealth.local_whisper).toHaveProperty('installed');
+    expect(sttHealth).not.toHaveProperty('local_whisper');
     expect(sttHealth.local_zipformer).toHaveProperty('installed');
     expect(res.body).not.toContain('test-key-not-real');
   });
@@ -486,17 +486,47 @@ describe('API parity (Node Fastify server)', () => {
 
     const usageRes = await app.inject({ method: 'GET', url: '/api/usage' });
     expect(usageRes.statusCode).toBe(200);
-    expect(usageRes.json()).toEqual({ minutes_used: 2, minutes_limit: 300 });
+    expect(usageRes.json()).toMatchObject({
+      minutes_used: 2,
+      minutes_limit: 120,
+      window: 'day',
+    });
+    expect(typeof (usageRes.json() as { resets_at?: unknown }).resets_at).toBe('string');
 
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 19)
+      .replace('T', ' ');
     const oldInsert = app.ctx.sqlite
       .prepare(
         `INSERT INTO transcriptions (title, language, status, duration_seconds, created_at, updated_at)
-         VALUES ('Old', 'vi', 'completed', 600, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+         VALUES ('Old', 'vi', 'completed', 600, ?, ?)`,
       )
-      .run();
+      .run(yesterday, yesterday);
     expect(Number(oldInsert.lastInsertRowid)).toBeGreaterThan(0);
     const usageAfter = await app.inject({ method: 'GET', url: '/api/usage' });
-    expect(usageAfter.json()).toEqual({ minutes_used: 2, minutes_limit: 300 });
+    expect(usageAfter.json()).toMatchObject({
+      minutes_used: 2,
+      minutes_limit: 120,
+      window: 'day',
+    });
+  });
+
+  it('GET /api/usage respects GROQ_USAGE_LIMIT_MINUTES override', async () => {
+    const customDir = makeTempDir('laxis-usage-override-');
+    const custom = await createTestApp(customDir, { env: { GROQ_USAGE_LIMIT_MINUTES: '240' } });
+    try {
+      const res = await custom.app.inject({ method: 'GET', url: '/api/usage' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        minutes_used: 0,
+        minutes_limit: 240,
+        window: 'day',
+      });
+    } finally {
+      await custom.app.close();
+      removeDir(customDir);
+    }
   });
 
   it('rename-speaker propagates to segments, action items, minute and tasks', async () => {

@@ -25,8 +25,8 @@ ALLOWED_COMPUTE_TYPES = (
     "float32",
     "bfloat16",
 )
-ALLOWED_PROVIDERS = ("local_whisper", "local_zipformer")
-DEFAULT_PROVIDER_ORDER = ("local_whisper", "local_zipformer")
+ALLOWED_PROVIDERS = ("local_zipformer",)
+DEFAULT_PROVIDER_ORDER = ("local_zipformer",)
 
 
 def env_int(env: dict[str, str], name: str, default: int) -> int:

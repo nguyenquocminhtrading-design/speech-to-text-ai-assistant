@@ -78,11 +78,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'desktop tsc failed' }
 } finally { Pop-Location }
 
-Write-Host '[6/7] electron-builder NSIS'
+Write-Host '[6/7] electron-builder portable'
 Push-Location $Desktop
 try {
     $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-    & npx electron-builder --win nsis --x64 --publish never
+    & npx electron-builder --win portable --x64 --publish never
     if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
 } finally {
     Remove-Item Env:\CSC_IDENTITY_AUTO_DISCOVERY -ErrorAction SilentlyContinue
@@ -90,6 +90,6 @@ try {
 }
 
 Write-Host '[7/7] Verify artifact'
-$Setup = Get-ChildItem (Join-Path $Desktop 'release') -Filter 'Laxis-Setup-*.exe' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $Setup) { throw 'Laxis-Setup-*.exe not found' }
-Write-Host ("Created: {0} ({1:N1} MB)" -f $Setup.FullName, ($Setup.Length / 1MB))
+$Portable = Get-ChildItem (Join-Path $Desktop 'release') -Filter 'Laxis-Portable-*.exe' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $Portable) { throw 'Laxis-Portable-*.exe not found' }
+Write-Host ("Created: {0} ({1:N1} MB)" -f $Portable.FullName, ($Portable.Length / 1MB))

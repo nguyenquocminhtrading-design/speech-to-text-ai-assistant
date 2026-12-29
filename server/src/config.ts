@@ -30,6 +30,7 @@ export interface AppConfig {
   groqApiKey: string | null;
   openaiApiKey: string | null;
   groqBaseUrl: string | null;
+  groqUsageLimitMinutes: number;
   groqModels: string[];
   providerOrder: string[];
   sttMaxRetries: number;
@@ -85,6 +86,7 @@ const envSchema = z.object({
   GROQ_API_KEY: optString,
   OPENAI_API_KEY: optString,
   GROQ_BASE_URL: optString,
+  GROQ_USAGE_LIMIT_MINUTES: defInt(120, 1),
   STT_GROQ_MODELS: optString,
   STT_PROVIDER_ORDER: optString,
   STT_MAX_RETRIES: defInt(3, 1),
@@ -191,6 +193,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     groqApiKey: e.GROQ_API_KEY ?? null,
     openaiApiKey: e.OPENAI_API_KEY ?? null,
     groqBaseUrl: e.GROQ_BASE_URL ?? null,
+    groqUsageLimitMinutes: e.GROQ_USAGE_LIMIT_MINUTES,
     groqModels: parseList(e.STT_GROQ_MODELS, DEFAULT_GROQ_MODELS),
     providerOrder: parseList(e.STT_PROVIDER_ORDER, DEFAULT_PROVIDER_ORDER),
     sttMaxRetries: e.STT_MAX_RETRIES,

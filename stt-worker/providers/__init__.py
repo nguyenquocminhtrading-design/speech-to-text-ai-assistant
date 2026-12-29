@@ -7,17 +7,15 @@ from collections.abc import Mapping
 from typing import Any
 
 from .base import ProviderError, ProviderUnavailable
-from .faster_whisper_gpu import FasterWhisperProvider
 from .sherpa_zipformer import ZipformerProvider
 
 logger = logging.getLogger(__name__)
 
-PROVIDER_NAMES = ("local_whisper", "local_zipformer")
+PROVIDER_NAMES = ("local_zipformer",)
 
 
 def build_providers(config: Any) -> dict[str, Any]:
     return {
-        "local_whisper": FasterWhisperProvider(config),
         "local_zipformer": ZipformerProvider(config),
     }
 

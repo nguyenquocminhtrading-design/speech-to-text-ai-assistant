@@ -4,7 +4,6 @@ import { useState, type ReactNode } from 'react';
 import {
   AudioLines,
   Folder,
-  Keyboard,
   Languages,
   ListChecks,
   PanelLeftClose,
@@ -53,17 +52,11 @@ export default function Sidebar({ t, uiLang, onToggleLang, navView, onNavigate }
     { id: 'shared', label: t.shared, icon: <Users className="h-[18px] w-[18px]" /> },
     { id: 'folders', label: t.folders, icon: <Folder className="h-[18px] w-[18px]" /> },
     { id: 'templates', label: t.templates, icon: <Sparkles className="h-[18px] w-[18px]" /> },
-    {
-      id: 'keyboard',
-      label: t.keyboard,
-      icon: <Keyboard className="h-[18px] w-[18px]" />,
-      special: true,
-    },
     { id: 'settings', label: t.settings, icon: <Settings className="h-[18px] w-[18px]" /> },
   ];
 
   const minutesUsed = usageQuery.data?.minutes_used ?? 0;
-  const minutesLimit = usageQuery.data?.minutes_limit ?? 300;
+  const minutesLimit = usageQuery.data?.minutes_limit ?? 120;
   const usagePercent = minutesLimit > 0 ? Math.min(100, Math.round((minutesUsed / minutesLimit) * 100)) : 0;
 
   return (
@@ -170,7 +163,7 @@ export default function Sidebar({ t, uiLang, onToggleLang, navView, onNavigate }
           <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                {t.basicPlan}
+                {t.groqApiPlan}
               </span>
               <span className="text-[11px] font-medium text-slate-400">{usagePercent}%</span>
             </div>
