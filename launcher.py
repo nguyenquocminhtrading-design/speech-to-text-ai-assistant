@@ -171,7 +171,14 @@ def start_frontend(env: dict[str, str]) -> None:
             os.getenv("COMSPEC", "cmd.exe"),
             "/d",
             "/c",
-            f'"{npm}" run dev -- --hostname 127.0.0.1 --port 3000',
+            npm,
+            "run",
+            "dev",
+            "--",
+            "--hostname",
+            "127.0.0.1",
+            "--port",
+            "3000",
         ]
         process = start_hidden(command, frontend_dir, env, "frontend.log")
     wait_for_service(UI_URL, process, "Frontend")

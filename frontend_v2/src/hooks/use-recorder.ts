@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { wsUrl } from '@/lib/api';
+import { drainPendingAudioChunks } from '@/lib/chunk-flusher';
 import { getT } from '@/lib/i18n';
 import {
   fetchMeeting,
@@ -99,42 +100,27 @@ export function useRecorder() {
   };
 
   const flushPendingChunks = async (): Promise<void> => {
-    if (flushingRef.current) {
-      await flushingRef.current;
-      return;
-    }
-    const runner = (async () => {
-      try {
-        while (
-          pendingChunksRef.current.length > 0 &&
-          wsRef.current &&
-          wsRef.current.readyState === WebSocket.OPEN &&
-          wsReadyRef.current
-        ) {
-          const blob = pendingChunksRef.current[0];
-          if (!blob) break;
-          const seq = chunkSeqRef.current;
-          const buffer = await blob.arrayBuffer();
-          if (
-            !wsRef.current ||
-            wsRef.current.readyState !== WebSocket.OPEN ||
-            !wsReadyRef.current
-          ) {
-            break;
-          }
-          wsRef.current.send(JSON.stringify({ type: 'audio', sequence: seq }));
-          wsRef.current.send(buffer);
-          chunkSeqRef.current = seq + 1;
-          pendingChunksRef.current.shift();
-        }
-      } catch {
-        // Keep remaining chunks queued for a later flush; the full blob is kept for fallback.
-      } finally {
-        flushingRef.current = null;
-      }
-    })();
-    flushingRef.current = runner;
-    await runner;
+    await drainPendingAudioChunks(
+      {
+        get pending() {
+          return pendingChunksRef.current;
+        },
+        get flushing() {
+          return flushingRef.current;
+        },
+        set flushing(value: Promise<void> | null) {
+          flushingRef.current = value;
+        },
+        get seq() {
+          return chunkSeqRef.current;
+        },
+        set seq(value: number) {
+          chunkSeqRef.current = value;
+        },
+      },
+      () => wsRef.current,
+      () => wsReadyRef.current,
+    );
   };
 
   const uploadBlob = async (

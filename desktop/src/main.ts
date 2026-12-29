@@ -116,10 +116,56 @@ function stopChildren(): void {
   for (const child of children.splice(0)) killChild(child);
 }
 
+const ENV_KEYS_TO_MIGRATE = ['GROQ_API_KEY', 'OPENAI_API_KEY'] as const;
+
+function ensureEnvKeysFromLegacy(targetEnvPath: string, currentValues: Record<string, string>): void {
+  const missingKeys = ENV_KEYS_TO_MIGRATE.filter((key) => !currentValues[key]);
+  if (missingKeys.length === 0) return;
+
+  const candidates = [
+    process.env.LAXIS_LEGACY_ENV,
+    path.join(workspaceRoot, 'backend', '.env'),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  const toAppend: Array<[string, string]> = [];
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    const legacyValues = readDotEnv(candidate);
+    for (const key of missingKeys) {
+      if (currentValues[key]) continue;
+      const value = legacyValues[key];
+      if (value) {
+        currentValues[key] = value;
+        toAppend.push([key, value]);
+      }
+    }
+    if (toAppend.length === missingKeys.length) break;
+  }
+
+  if (toAppend.length === 0) return;
+
+  try {
+    let prefix = '';
+    if (fs.existsSync(targetEnvPath)) {
+      const existing = fs.readFileSync(targetEnvPath, 'utf8');
+      if (existing.length > 0 && !existing.endsWith('\n')) {
+        prefix = '\n';
+      }
+    }
+    const block = toAppend.map(([key, value]) => `${key}=${value}`).join('\n') + '\n';
+    fs.appendFileSync(targetEnvPath, `${prefix}${block}`, 'utf8');
+    log(`migrated missing env keys to ${targetEnvPath}: ${toAppend.map(([key]) => key).join(', ')}`);
+  } catch (error) {
+    log(`failed to write migrated env keys: ${String(error)}`);
+  }
+}
+
 async function startServices(): Promise<{ apiPort: number; uiPort: number }> {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.mkdirSync(logsDir, { recursive: true });
-  const envFileValues = readDotEnv(path.join(dataDir, '.env'));
+  const targetEnvPath = path.join(dataDir, '.env');
+  const envFileValues = readDotEnv(targetEnvPath);
+  ensureEnvKeysFromLegacy(targetEnvPath, envFileValues);
   for (const [key, value] of Object.entries(envFileValues)) {
     if (process.env[key] === undefined) process.env[key] = value;
   }
@@ -145,6 +191,8 @@ async function startServices(): Promise<{ apiPort: number; uiPort: number }> {
     STT_WORKER_MODELS_DIR: modelsDir,
     STT_WORKER_PROVIDER_ORDER: process.env.STT_WORKER_PROVIDER_ORDER || 'local_whisper,local_zipformer',
     LOCAL_WHISPER_MODEL: process.env.LOCAL_WHISPER_MODEL || 'small',
+    LOCAL_WHISPER_DEVICE: process.env.LOCAL_WHISPER_DEVICE || 'cpu',
+    LOCAL_WHISPER_COMPUTE_TYPE: process.env.LOCAL_WHISPER_COMPUTE_TYPE || 'int8',
   };
   if (fs.existsSync(workerExe)) {
     startChild('stt-worker', workerExe, ['--port', String(workerPort)], path.dirname(workerExe), workerEnv);
@@ -152,15 +200,20 @@ async function startServices(): Promise<{ apiPort: number; uiPort: number }> {
     log(`stt-worker not found at ${workerExe}; local STT unavailable`);
   }
 
+  const bundledFfmpeg = resourcePath('ffmpeg', 'ffmpeg.exe');
+  const bundledFfprobe = resourcePath('ffmpeg', 'ffprobe.exe');
   const serverEnv: NodeJS.ProcessEnv = {
     ...process.env,
     HOST: '127.0.0.1',
     PORT: String(apiPort),
     LAXIS_DATA_DIR: dataDir,
     LOCAL_WORKER_URL: `http://127.0.0.1:${workerPort}`,
-    STT_PROVIDER_ORDER: process.env.STT_PROVIDER_ORDER || 'groq,local_worker',
+    FRONTEND_ORIGINS: `http://127.0.0.1:${uiPort},http://localhost:${uiPort},http://localhost:3000,http://127.0.0.1:3000`,
+    STT_PROVIDER_ORDER: process.env.STT_PROVIDER_ORDER || 'local_worker,groq',
     LAXIS_LOCAL_TOKEN: '',
     LOG_LEVEL: 'info',
+    ...(fs.existsSync(bundledFfmpeg) && !process.env.FFMPEG_PATH ? { FFMPEG_PATH: bundledFfmpeg } : {}),
+    ...(fs.existsSync(bundledFfprobe) && !process.env.FFPROBE_PATH ? { FFPROBE_PATH: bundledFfprobe } : {}),
   };
   startChild('server', nodeExe, [serverEntry], serverCwd, serverEnv);
 
@@ -218,48 +271,36 @@ async function createWindow(uiPort: number): Promise<void> {
   await mainWindow.loadURL(`http://127.0.0.1:${uiPort}`);
 }
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
+app.on('before-quit', () => stopChildren());
 
-  app.on('before-quit', () => stopChildren());
+void app.whenReady().then(async () => {
   app.on('window-all-closed', () => {
     stopChildren();
     app.quit();
   });
-
-  void app.whenReady().then(async () => {
-    log(`starting Laxis desktop packaged=${String(isPackaged)} dataDir=${dataDir}`);
-    process.env.LAXIS_APP_VERSION = app.getVersion();
-    try {
-      session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
-        callback(permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write');
-      });
-      session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
-        return permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write';
-      });
-      ipcMain.handle('laxis:open-data-dir', async () => {
-        await shell.openPath(dataDir);
-      });
-      ipcMain.handle('laxis:get-info', () => ({
-        version: app.getVersion(),
-        dataDir,
-        platform: process.platform,
-      }));
-      Menu.setApplicationMenu(null);
-      const { uiPort } = await startServices();
-      await createWindow(uiPort);
-    } catch (error) {
-      log(`startup failed: ${error instanceof Error ? error.stack || error.message : String(error)}`);
-      stopChildren();
-      app.quit();
-    }
-  });
-}
+  log(`starting Laxis desktop packaged=${String(isPackaged)} dataDir=${dataDir}`);
+  process.env.LAXIS_APP_VERSION = app.getVersion();
+  try {
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+      callback(permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write');
+    });
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
+      return permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write';
+    });
+    ipcMain.handle('laxis:open-data-dir', async () => {
+      await shell.openPath(dataDir);
+    });
+    ipcMain.handle('laxis:get-info', () => ({
+      version: app.getVersion(),
+      dataDir,
+      platform: process.platform,
+    }));
+    Menu.setApplicationMenu(null);
+    const { uiPort } = await startServices();
+    await createWindow(uiPort);
+  } catch (error) {
+    log(`startup failed: ${error instanceof Error ? error.stack || error.message : String(error)}`);
+    stopChildren();
+    app.quit();
+  }
+});

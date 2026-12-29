@@ -132,6 +132,7 @@ class FasterWhisperProvider:
         self._lock = threading.Lock()
         self._import_lock = threading.Lock()
         self._available: bool | None = None
+        self._cuda_disabled: bool = False
 
     def _import(self):
         register_cuda_dll_dirs()
@@ -160,14 +161,18 @@ class FasterWhisperProvider:
         compute_override: str | None = None,
     ) -> tuple[str, str]:
         setting = (device_override or self.config.whisper_device or "auto").lower()
-        if setting in {"cpu", "cuda"}:
+        if self._cuda_disabled:
+            device = "cpu"
+        elif setting in {"cpu", "cuda"}:
             device = setting
         else:
             device = "cuda" if self._cuda_count() > 0 else "cpu"
         compute_setting = (
             compute_override or self.config.whisper_compute_type or "auto"
         ).lower()
-        if compute_setting != "auto":
+        if compute_setting != "auto" and not (
+            self._cuda_disabled and "float16" in compute_setting
+        ):
             compute = compute_setting
         else:
             compute = "int8_float16" if device == "cuda" else "int8"
@@ -296,6 +301,11 @@ class FasterWhisperProvider:
                     exc,
                 )
                 if attempt_device == "cuda":
+                    if not self._cuda_disabled:
+                        logger.warning(
+                            "Disabling CUDA for subsequent faster-whisper requests after CUDA failure"
+                        )
+                    self._cuda_disabled = True
                     self._clear_models()
                     continue
         raise ProviderError(self.name, str(last_error) or "faster-whisper failed")
@@ -349,6 +359,11 @@ class FasterWhisperProvider:
             except Exception as exc:  # noqa: BLE001 - fall back to CPU if CUDA load fails
                 last_error = exc
                 if attempt_device == "cuda":
+                    if not self._cuda_disabled:
+                        logger.warning(
+                            "Disabling CUDA for subsequent faster-whisper requests after CUDA failure"
+                        )
+                    self._cuda_disabled = True
                     self._clear_models()
                     continue
         raise ProviderError(

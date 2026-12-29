@@ -1026,6 +1026,50 @@ class ProviderLogicTests(unittest.TestCase):
         self.assertEqual(result["text"], "ok")
         self.assertEqual(provider.attempts, [("cuda", "int8_float16"), ("cpu", "int8")])
 
+    def test_faster_whisper_cuda_failure_disables_cuda_for_subsequent_requests(self) -> None:
+        class FakeModel:
+            def __init__(self, device: str) -> None:
+                self.device = device
+
+            def transcribe(self, path: str, **kwargs: object):
+                if self.device == "cuda":
+                    raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+                seg = SimpleNamespace(text="ok", start=0.0, end=0.5)
+                return iter([seg]), SimpleNamespace(language="vi")
+
+        class StickyFallbackProvider(FasterWhisperProvider):
+            def __init__(self, config: WorkerConfig) -> None:
+                super().__init__(config)
+                self.attempts: list[tuple[str, str]] = []
+
+            def is_available(self) -> bool:
+                return True
+
+            def _cuda_count(self) -> int:
+                return 1
+
+            def _load_model(self, model_name: str, device: str, compute: str):
+                self.attempts.append((device, compute))
+                return FakeModel(device)
+
+        provider = StickyFallbackProvider(
+            WorkerConfig(whisper_model="base", whisper_model_dir=self.root / "m")
+        )
+        first = provider.transcribe(str(self.audio), language="vi")
+        second = provider.transcribe(str(self.audio), language="vi")
+        third = provider.transcribe(
+            str(self.audio), language="vi", device="cuda", compute_type="int8_float16"
+        )
+        self.assertEqual(first["device"], "cpu")
+        self.assertEqual(second["device"], "cpu")
+        self.assertEqual(third["device"], "cpu")
+        self.assertEqual(third["compute_type"], "int8")
+        self.assertEqual(
+            provider.attempts,
+            [("cuda", "int8_float16"), ("cpu", "int8")],
+        )
+        self.assertEqual(provider.health()["device"], "cpu")
+
     def test_faster_whisper_all_attempts_fail_raises(self) -> None:
         class FailingProvider(FasterWhisperProvider):
             def is_available(self) -> bool:

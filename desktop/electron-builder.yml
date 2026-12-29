@@ -1,6 +1,7 @@
 appId: com.laxis.assistant
 productName: Laxis
 copyright: Copyright © 2026 Laxis
+afterPack: after-pack.js
 directories:
   output: release
   buildResources: build
@@ -22,6 +23,8 @@ extraResources:
     to: models
   - from: build-extra/node.exe
     to: runtime/node.exe
+  - from: vendor/ffmpeg
+    to: ffmpeg
 win:
   target:
     - target: nsis
@@ -30,12 +33,12 @@ win:
   icon: build/icon.ico
   artifactName: Laxis-Setup-${version}.${ext}
 nsis:
-  oneClick: false
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false
   shortcutName: Laxis
+  runAfterFinish: false
 npmRebuild: false
 asar: true

@@ -11,6 +11,40 @@ import { receiveAudioUpload } from '../lib/upload.js';
 import { guessAudioMime } from '../services/audio-types.js';
 import { nowIso } from './transcriptions.js';
 
+function parseByteRange(
+  rangeHeader: string,
+  totalSize: number,
+): { start: number; end: number } | 'invalid' {
+  if (totalSize <= 0) return 'invalid';
+  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+  if (!match) return 'invalid';
+  const [, startStr, endStr] = match;
+  if (!startStr && !endStr) return 'invalid';
+
+  let start: number;
+  let end: number;
+  if (!startStr) {
+    const suffixLength = Number(endStr);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return 'invalid';
+    start = Math.max(0, totalSize - suffixLength);
+    end = totalSize - 1;
+  } else {
+    start = Number(startStr);
+    end = endStr ? Math.min(Number(endStr), totalSize - 1) : totalSize - 1;
+  }
+
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(end) ||
+    start < 0 ||
+    start >= totalSize ||
+    start > end
+  ) {
+    return 'invalid';
+  }
+  return { start, end };
+}
+
 export async function audioRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   app.get('/api/transcriptions/:id/audio', async (request, reply) => {
     const id = parseIdParam(request.params);
@@ -29,6 +63,23 @@ export async function audioRoutes(app: FastifyInstance, ctx: AppContext): Promis
       throw new HttpError(404, 'Audio not found');
     }
     reply.header('Content-Type', guessAudioMime(row.originalAudioPath));
+    reply.header('Accept-Ranges', 'bytes');
+
+    const rangeHeader = request.headers.range;
+    if (rangeHeader !== undefined) {
+      const parsed = parseByteRange(rangeHeader, stat.size);
+      if (parsed === 'invalid') {
+        reply.code(416);
+        reply.header('Content-Range', `bytes */${stat.size}`);
+        return reply.send();
+      }
+      const { start, end } = parsed;
+      reply.code(206);
+      reply.header('Content-Range', `bytes ${start}-${end}/${stat.size}`);
+      reply.header('Content-Length', end - start + 1);
+      return reply.send(fs.createReadStream(row.originalAudioPath, { start, end }));
+    }
+
     reply.header('Content-Length', stat.size);
     return reply.send(fs.createReadStream(row.originalAudioPath));
   });

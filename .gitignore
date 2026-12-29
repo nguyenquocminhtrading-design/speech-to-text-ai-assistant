@@ -20,6 +20,7 @@ desktop/node_modules/
 desktop/release/
 desktop/build-extra/
 desktop/dist/
+desktop/vendor/ffmpeg/
 server/node_modules/
 server/dist/
 stt-worker/build/

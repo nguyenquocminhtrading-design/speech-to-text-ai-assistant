@@ -52,13 +52,15 @@ if (-not (Test-Path $WorkerExe)) {
 }
 if (-not (Test-Path $WorkerExe)) { throw 'stt-worker.exe onedir missing' }
 
-Write-Host '[4/7] Prepare extra resources (node.exe, icon)'
+Write-Host '[4/7] Prepare extra resources (node.exe, ffmpeg, icon)'
 $ExtraDir = Join-Path $Desktop 'build-extra'
 $BuildDir = Join-Path $Desktop 'build'
 New-Item -ItemType Directory -Path $ExtraDir -Force | Out-Null
 New-Item -ItemType Directory -Path $BuildDir -Force | Out-Null
 $NodeCmd = Get-Command 'node.exe' -ErrorAction Stop
 Copy-Item -LiteralPath $NodeCmd.Source -Destination (Join-Path $ExtraDir 'node.exe') -Force
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Desktop 'prepare-ffmpeg.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'prepare-ffmpeg.ps1 failed' }
 if (-not (Test-Path (Join-Path $BuildDir 'icon.ico'))) {
     throw 'desktop/build/icon.ico (>=256x256) is missing'
 }

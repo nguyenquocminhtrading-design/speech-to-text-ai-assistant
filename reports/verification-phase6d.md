@@ -96,3 +96,14 @@ Kết quả kiểm tra:
 
 - Xóa thư mục `desktop/` và `reports/verification-phase6d.md`; `reports/benchmark-gpu.md` giữ nguyên; build artifacts trong `desktop/release`, `desktop/node_modules`, `desktop/build-extra` có thể xóa.
 - Không có thay đổi nào trong `backend/`, `frontend_v2/`, `server/`, `stt-worker/`, DB thật hay `.env`.
+
+## 8. Fix round 1 (theo phản hồi user: setup/Laxis.exe chưa chạy)
+
+- **Phát hiện từ log `%LOCALAPPDATA%\LaxisAssistant\logs\`:** lần user chạy `run_app.bat` (launcher Python cũ) backend FastAPI chạy/migrate OK & gọi Groq OK nhưng frontend fail:
+  `'\"C:\Program Files\nodejs\npm.cmd\"' is not recognized as an internal or external command`.
+  Nguyên nhân: `launcher.py` truyền `cmd /c` với chuỗi `f'"{npm}" run dev ...'` bị quote lồng sai trên Windows.
+  → **Đã sửa `launcher.py`**: truyền list args `[..., npm, "run", "dev", "--", "--hostname", "127.0.0.1", "--port", "3000"]` (không tự bọc quote).
+- **Electron `desktop/src/main.ts`:** bỏ `app.requestSingleInstanceLock()` ở top-level (gây crash `STATUS_BREAKPOINT`/`0x80000003` khi khởi động trong test automation), chuyển đăng ký `window-all-closed` vào sau `app.whenReady`; bỏ debug boot log tạm.
+- **Rebuild installer** sau fix: `desktop\release\Laxis-Setup-0.1.0.exe` (275.4 MB, `app.asar` 2.1 MB, mtime 28/12/2026 21:04).
+- **Giới hạn kiểm chứng:** shell automation này không cho Electron vào trạng thái `app.whenReady` (ngay cả app mini `electron.exe .` cũng thoát trước ready; `electron.exe --no-sandbox --disable-gpu --version` thì OK) → **không thể xác nhận cửa sổ Electron tại đây**; cần user thử Setup trên desktop thật. Fallback: `run_app.bat` (launcher Python/Edge) đã được sửa lỗi npm quote để chạy được ngay.
+- **Lưu ý dữ liệu:** lần chạy launcher trước đó đã tự migrate 15 record/22 task vào `%LOCALAPPDATA%\LaxisAssistant\database.db` (backup tại `backups\` trong đó) và gọi Groq thành công cho id 15; không mất dữ liệu.
