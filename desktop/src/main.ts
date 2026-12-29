@@ -209,7 +209,7 @@ async function startServices(): Promise<{ apiPort: number; uiPort: number }> {
     LAXIS_DATA_DIR: dataDir,
     LOCAL_WORKER_URL: `http://127.0.0.1:${workerPort}`,
     FRONTEND_ORIGINS: `http://127.0.0.1:${uiPort},http://localhost:${uiPort},http://localhost:3000,http://127.0.0.1:3000`,
-    STT_PROVIDER_ORDER: process.env.STT_PROVIDER_ORDER || 'local_worker,groq',
+    STT_PROVIDER_ORDER: process.env.STT_PROVIDER_ORDER || 'groq,local_worker',
     LAXIS_LOCAL_TOKEN: '',
     LOG_LEVEL: 'info',
     ...(fs.existsSync(bundledFfmpeg) && !process.env.FFMPEG_PATH ? { FFMPEG_PATH: bundledFfmpeg } : {}),

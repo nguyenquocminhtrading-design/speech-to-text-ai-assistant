@@ -95,7 +95,8 @@ export class GroqWhisperProvider implements SttProvider {
     input: SttChunkInput,
   ): Promise<Record<string, unknown>> {
     const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(buffer)], { type: 'audio/mpeg' }), filename);
+    const mimeType = filename.toLowerCase().endsWith('.wav') ? 'audio/wav' : 'audio/mpeg';
+    form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), filename);
     form.append('model', model);
     form.append('response_format', 'verbose_json');
     form.append('timestamp_granularities[]', 'segment');
@@ -104,13 +105,14 @@ export class GroqWhisperProvider implements SttProvider {
     if (input.language === 'vi' || input.language === 'en') {
       form.append('language', input.language);
     }
+    const timeoutMs = input.timeoutMs ?? this.timeoutSeconds * 1000;
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}/audio/transcriptions`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.apiKey ?? ''}` },
         body: form,
-        signal: AbortSignal.timeout(this.timeoutSeconds * 1000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -135,8 +137,10 @@ export class GroqWhisperProvider implements SttProvider {
     const filename = path.basename(input.path);
     const errors: string[] = [];
 
+    const maxRetries = Math.max(1, input.maxRetries ?? this.maxRetries);
+
     for (const model of this.models) {
-      for (let attempt = 0; attempt < this.maxRetries; attempt += 1) {
+      for (let attempt = 0; attempt < maxRetries; attempt += 1) {
         try {
           const data = await this.requestTranscription(buffer, filename, model, input);
           const segments: Segment[] = [];
@@ -181,7 +185,7 @@ export class GroqWhisperProvider implements SttProvider {
               if (Number.isFinite(parsed)) delay = parsed;
             }
             delay = Math.min(35, Math.max(1, delay + this.randomFn() * 0.5));
-            if (attempt + 1 < this.maxRetries) {
+            if (attempt + 1 < maxRetries) {
               await this.sleepFn(delay * 1000);
               continue;
             }

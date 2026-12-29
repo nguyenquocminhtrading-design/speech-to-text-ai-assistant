@@ -12,17 +12,24 @@ import { HttpError } from '../lib/errors.js';
 import { parseWithSchema } from '../lib/http.js';
 import { liveSessionBodySchema } from '../schemas/requests.js';
 import { isRecord } from '../services/json.js';
-import { PcmPartialAccumulator, writePcmSnapshotWav } from '../services/live-partial.js';
+import {
+  PCM_GROQ_STEP_BYTES,
+  PCM_STEP_BYTES,
+  PcmPartialAccumulator,
+  writePcmSnapshotWav,
+} from '../services/live-partial.js';
 import { nowIso } from './transcriptions.js';
 
 const VALID_LANGUAGES = new Set(['vi', 'en', 'auto']);
 const VALID_TEMPLATE_SET = new Set<string>(VALID_TEMPLATES);
 const PARTIAL_FALLBACK_INTERVAL_MS = 2800;
-const PCM_PARTIAL_THROTTLE_MS = 650;
-const PARTIAL_TIMEOUT_MS = 10_000;
+const PCM_PARTIAL_THROTTLE_LOCAL_MS = 650;
+const PCM_PARTIAL_THROTTLE_GROQ_MS = 1600;
+const PARTIAL_TIMEOUT_MS = 9_000;
+const GROQ_PARTIAL_COOLDOWN_MS = 30_000;
 
 export function selectPartialProviders(language: string): string[] {
-  return language === 'en' ? ['local_whisper'] : ['local_zipformer', 'local_whisper'];
+  return language === 'en' ? ['groq', 'local_whisper'] : ['groq', 'local_zipformer'];
 }
 
 function sendJson(socket: WebSocket, payload: unknown): void {
@@ -270,8 +277,20 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
       let lastPartialBytes = 0;
       let partialInFlight = false;
       let pcmDirty = false;
+      let groqCooldownUntil = 0;
       let partialTimer: ReturnType<typeof setInterval> | null = null;
       let pcmThrottleTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const isGroqPartialActive = (): boolean => {
+        const groq = ctx.stt?.providers?.get('groq');
+        return Boolean(groq && groq.isAvailable() && Date.now() >= groqCooldownUntil);
+      };
+
+      const partialThrottleMs = (): number =>
+        isGroqPartialActive() ? PCM_PARTIAL_THROTTLE_GROQ_MS : PCM_PARTIAL_THROTTLE_LOCAL_MS;
+
+      const partialStepBytes = (): number =>
+        isGroqPartialActive() ? PCM_GROQ_STEP_BYTES : PCM_STEP_BYTES;
 
       const cleanupPartial = () => {
         if (partialTimer) {
@@ -290,22 +309,55 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
         wavPath: string,
         language: string,
       ): Promise<{ text: string; provider: string } | null> => {
+        const providersMap = ctx.stt?.providers;
         const worker = ctx.stt?.localWorker;
-        if (!worker) return null;
-        for (const provider of selectPartialProviders(language)) {
+        for (const providerName of selectPartialProviders(language)) {
           if (finalized || socket.readyState !== 1) return null;
+          if (providerName === 'groq') {
+            const groqProvider = providersMap?.get('groq');
+            if (!groqProvider || Date.now() < groqCooldownUntil) continue;
+            let available = false;
+            try {
+              available = await groqProvider.isAvailable();
+            } catch {
+              available = false;
+            }
+            if (!available) continue;
+            try {
+              const result = await groqProvider.transcribeChunk({
+                path: wavPath,
+                language,
+                prompt: '',
+                vocabularyHint: '',
+                timeoutMs: PARTIAL_TIMEOUT_MS,
+                maxRetries: 1,
+              });
+              return { text: result.text.trim(), provider: result.provider ?? 'groq' };
+            } catch (error) {
+              const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+              if (message.includes('authentication failed') || message.includes('not configured')) {
+                groqCooldownUntil = Number.MAX_SAFE_INTEGER;
+              } else {
+                groqCooldownUntil = Date.now() + GROQ_PARTIAL_COOLDOWN_MS;
+              }
+              request.log.warn({ err: error }, 'live partial groq failed; falling back to local');
+              continue;
+            }
+          }
+
+          if (!worker) continue;
           try {
             const result = await worker.transcribeChunk({
               path: wavPath,
               language,
               prompt: '',
               vocabularyHint: '',
-              provider,
+              provider: providerName,
               timeoutMs: PARTIAL_TIMEOUT_MS,
             });
-            return { text: result.text.trim(), provider: result.provider ?? provider };
+            return { text: result.text.trim(), provider: result.provider ?? providerName };
           } catch (error) {
-            request.log.debug({ err: error, provider }, 'live partial transcription attempt failed');
+            request.log.debug({ err: error, provider: providerName }, 'live partial local attempt failed');
           }
         }
         return null;
@@ -313,7 +365,7 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
       const runPcmPartialPass = async () => {
         if (finalized || partialInFlight || socket.readyState !== 1) return;
-        if (!ctx.stt?.localWorker || !pcmAccumulator.hasEnoughNewAudio()) return;
+        if (!ctx.stt || !pcmAccumulator.hasEnoughNewAudio(partialStepBytes())) return;
 
         partialInFlight = true;
         pcmDirty = false;
@@ -349,23 +401,23 @@ export async function liveRoutes(app: FastifyInstance, ctx: AppContext): Promise
             pcmThrottleTimer = setTimeout(() => {
               pcmThrottleTimer = null;
               void runPcmPartialPass();
-            }, PCM_PARTIAL_THROTTLE_MS);
+            }, partialThrottleMs());
           }
         }
       };
 
       const schedulePcmPartial = () => {
-        if (finalized || !ctx.stt?.localWorker) return;
+        if (finalized || !ctx.stt) return;
         pcmDirty = true;
         if (partialInFlight || pcmThrottleTimer) return;
-        if (pcmAccumulator.lastTranscribedTotalBytes === 0 && pcmAccumulator.hasEnoughNewAudio()) {
+        if (pcmAccumulator.lastTranscribedTotalBytes === 0 && pcmAccumulator.hasEnoughNewAudio(partialStepBytes())) {
           void runPcmPartialPass();
           return;
         }
         pcmThrottleTimer = setTimeout(() => {
           pcmThrottleTimer = null;
           void runPcmPartialPass();
-        }, PCM_PARTIAL_THROTTLE_MS);
+        }, partialThrottleMs());
       };
 
       const runWebmFallbackPartialPass = async () => {

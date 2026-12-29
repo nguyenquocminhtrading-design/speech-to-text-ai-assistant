@@ -25,10 +25,10 @@ describe('live WS partial local STT', () => {
     removeDir(tmpDir);
   });
 
-  it('selects zipformer-first for vi/auto and whisper for en', () => {
-    expect(selectPartialProviders('vi')).toEqual(['local_zipformer', 'local_whisper']);
-    expect(selectPartialProviders('auto')).toEqual(['local_zipformer', 'local_whisper']);
-    expect(selectPartialProviders('en')).toEqual(['local_whisper']);
+  it('selects groq-first with local_zipformer fallback for vi/auto and local_whisper for en', () => {
+    expect(selectPartialProviders('vi')).toEqual(['groq', 'local_zipformer']);
+    expect(selectPartialProviders('auto')).toEqual(['groq', 'local_zipformer']);
+    expect(selectPartialProviders('en')).toEqual(['groq', 'local_whisper']);
   });
 
   it('LocalWorkerClient sends provider field when specified', async () => {
@@ -80,7 +80,9 @@ describe('live WS partial local STT', () => {
     }
   });
 
-  it('streams partial message over WS when audio chunks arrive', async () => {
+  it('streams partial message over WS when audio chunks arrive (fallback to local when groq fails)', async () => {
+    const groqProvider = app.ctx.stt.providers.get('groq')!;
+    vi.spyOn(groqProvider, 'transcribeChunk').mockRejectedValue(new Error('HTTP 429: rate limit'));
     vi.spyOn(app.ctx.audio, 'convertToMono16kWav').mockImplementation(
       async (_inPath: string, outPath: string) => outPath,
     );
@@ -139,12 +141,12 @@ describe('live WS partial local STT', () => {
     expect(wav.length).toBe(44 + pcm.length);
 
     const acc = new PcmPartialAccumulator();
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 2; i += 1) {
       acc.append(Buffer.alloc(PCM_BYTES_PER_SECOND * 2));
     }
     expect(acc.hasEnoughNewAudio()).toBe(true);
     const snap = acc.snapshotWindow();
-    expect(snap.pcm.length).toBe(PCM_BYTES_PER_SECOND * 6);
+    expect(snap.pcm.length).toBe(PCM_BYTES_PER_SECOND * 4);
     expect(snap.shouldCommit).toBe(true);
 
     const committed = acc.applyResult('câu đầu tiên', snap.totalBytes, snap.shouldCommit);
@@ -161,14 +163,17 @@ describe('live WS partial local STT', () => {
     expect(interim.text).toBe('câu đầu tiên đang nói tiếp');
   });
 
-  it('streams fast PCM partial over WS without invoking ffmpeg', async () => {
+  it('streams fast PCM partial via Groq-first over WS without invoking ffmpeg', async () => {
     const ffmpegSpy = vi.spyOn(app.ctx.audio, 'convertToMono16kWav');
-    vi.spyOn(app.ctx.stt.localWorker, 'transcribeChunk').mockResolvedValue({
-      text: 'xin chào qua pcm',
-      segments: [{ start: 0, end: 0.5, text: 'xin chào qua pcm', speaker: 'Speaker 1' }],
+    const groqProvider = app.ctx.stt.providers.get('groq')!;
+    const groqSpy = vi.spyOn(groqProvider, 'transcribeChunk').mockResolvedValue({
+      text: 'xin chào từ groq',
+      segments: [{ start: 0, end: 1.0, text: 'xin chào từ groq', speaker: 'Speaker 1' }],
       language: 'vi',
-      provider: 'local_zipformer',
+      provider: 'groq',
+      device: 'cloud',
     });
+    const localSpy = vi.spyOn(app.ctx.stt.localWorker, 'transcribeChunk');
 
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     const createRes = await app.inject({
@@ -185,7 +190,7 @@ describe('live WS partial local STT', () => {
         const msg = JSON.parse(String(event.data)) as Record<string, unknown>;
         if (msg.type === 'ready') {
           ws.send(JSON.stringify({ type: 'pcm', sequence: 0, sampleRate: 16000 }));
-          ws.send(new Uint8Array(16000)); // 0.5s PCM16
+          ws.send(new Uint8Array(PCM_BYTES_PER_SECOND)); // 1.0s PCM16
         } else if (msg.type === 'partial') {
           clearTimeout(timer);
           resolve(msg);
@@ -197,10 +202,60 @@ describe('live WS partial local STT', () => {
       });
     });
 
-    expect(partial.text).toBe('xin chào qua pcm');
-    expect(partial.interim).toBe('xin chào qua pcm');
+    expect(partial.text).toBe('xin chào từ groq');
+    expect(partial.provider).toBe('groq');
+    expect(partial.interim).toBe('xin chào từ groq');
     expect(partial.committedLines).toEqual([]);
+    expect(groqSpy).toHaveBeenCalledTimes(1);
+    expect(localSpy).not.toHaveBeenCalled();
     expect(ffmpegSpy).not.toHaveBeenCalled();
+
+    ws.send(JSON.stringify({ type: 'stop' }));
+    await new Promise<void>((resolve) => ws.addEventListener('close', () => resolve()));
+  });
+
+  it('falls back to local_zipformer on PCM stream when Groq fails', async () => {
+    const groqProvider = app.ctx.stt.providers.get('groq')!;
+    vi.spyOn(groqProvider, 'transcribeChunk').mockRejectedValue(
+      new Error('Groq authentication failed: HTTP 401'),
+    );
+    vi.spyOn(app.ctx.stt.localWorker, 'transcribeChunk').mockResolvedValue({
+      text: 'fallback local zipformer',
+      segments: [{ start: 0, end: 1.0, text: 'fallback local zipformer', speaker: 'Speaker 1' }],
+      language: 'vi',
+      provider: 'local_zipformer',
+      device: 'cpu',
+    });
+
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/live-sessions',
+      payload: { language: 'vi', source: 'microphone', template: 'standard' },
+    });
+    const { session_id: sessionId } = createRes.json() as { session_id: string };
+    const ws = new WebSocket(`${address.replace(/^http/, 'ws')}/ws/live/${sessionId}`);
+
+    const partial = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('WS PCM fallback timeout')), 5000);
+      ws.addEventListener('message', (event) => {
+        const msg = JSON.parse(String(event.data)) as Record<string, unknown>;
+        if (msg.type === 'ready') {
+          ws.send(JSON.stringify({ type: 'pcm', sequence: 0, sampleRate: 16000 }));
+          ws.send(new Uint8Array(PCM_BYTES_PER_SECOND)); // 1.0s PCM16
+        } else if (msg.type === 'partial') {
+          clearTimeout(timer);
+          resolve(msg);
+        }
+      });
+      ws.addEventListener('error', () => {
+        clearTimeout(timer);
+        reject(new Error('WS error'));
+      });
+    });
+
+    expect(partial.text).toBe('fallback local zipformer');
+    expect(partial.provider).toBe('local_zipformer');
 
     ws.send(JSON.stringify({ type: 'stop' }));
     await new Promise<void>((resolve) => ws.addEventListener('close', () => resolve()));

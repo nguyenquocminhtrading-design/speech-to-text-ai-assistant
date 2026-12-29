@@ -103,6 +103,7 @@ export interface SttChunkInput {
   vocabularyHint: string;
   provider?: string;
   timeoutMs?: number;
+  maxRetries?: number;
 }
 
 export interface ChunkResult {

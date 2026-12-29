@@ -33,6 +33,15 @@
 - **Playwright E2E (`laxis_ui_final.py`, 10s fake mic WAV):**
   - Trước tối ưu (WebM snapshot, commit `83b3722`): `first_partial_ms = 2810 ms`, `partial_count = 3`.
   - Sau tối ưu (PCM AudioWorklet + sliding window): `first_partial_ms = 1533 ms`, `partial_count = 8` (`local_zipformer`), `still_placeholder = false`, `live_panel_has_partial_text = true`, `console_errors = []`, `completed = true`, `local_whisper / cpu`, insights OK.
-- **Benchmark stream dài 65 giây (`l2_bench_65s.py`):**
-  - `total_partials = 64`, `first_partial_s = 1.54 s`, `max_committed_lines = 10`, `providers = ["local_zipformer"]`.
-  - Nhịp cập nhật ổn định O(1): early (0–15s) `993 ms`, mid (25–40s) `1024 ms`, late (55–65s) `1017 ms`.
+## Phase L4 — Chuyển sang Groq-first + Fallback local (O(1))
+- **Final transcript (`desktop/src/main.ts`):** Đổi default `STT_PROVIDER_ORDER='groq,local_worker'` (vẫn cho env override).
+- **Live caption Groq-first (`server/src/services/stt/groq.ts`, `server/src/services/live-partial.ts`, `server/src/routes/live.ts`):**
+  - `selectPartialProviders(language)`: `['groq', 'local_zipformer']` (`vi`/`auto`) hoặc `['groq', 'local_whisper']` (`en`).
+  - `GroqWhisperProvider`: hỗ trợ `timeoutMs` (`9s`), `maxRetries` (`1` cho live partial), và MIME `audio/wav` cho WAV snapshot.
+  - Anti-429 & O(1) window: cửa sổ trượt `4s` (commit mỗi 4s, hard cap 8s), `PCM_MIN_BYTES=1.0s`, throttle Groq `1600 ms` + bước `1.5s` audio mới; nếu Groq lỗi/429/401 thì đặt cooldown (`30s` cho lỗi tạm thời, vĩnh viễn trong phiên cho lỗi auth) và fallback ngay sang `local_zipformer` (`650 ms` throttle, pre-warmed khi mở session).
+- **Kết quả đo thực tế (`verify_groq_first_e2e.py` & `laxis_ui_final.py`):**
+  - **Playwright Live UI (10s fake mic, Groq-first):** `first_partial_ms = 2181 ms`, `partial_count = 4`, `provider = "groq"`, `still_placeholder = false`, `console_errors = []`, sau stop `completed = true`, `groq / cloud`, insights OK.
+  - **Upload 2x WAV + `/ask`:** Upload 1 `11108 ms`, Upload 2 `1616 ms`, `has_summary = true`, `ask_ok = true`.
+  - **Stream 60s Groq-first:** `total_partials = 29`, `first_partial_s = 2.11 s`, early cadence `~2.0 s` (`groq`); khi gặp rate-limit ở cuối phiên tự động chuyển sang `local_zipformer` với cadence `~1.0 s` (`55.21 -> 60.32 s`), không treo.
+  - **Fallback khi Groq lỗi (`GROQ_BASE_URL` invalid):** Upload completed `2814 ms`; live PCM stream `first_partial_s = 1.66 s`, `providers = ["local_zipformer"]`, cadence `~1.0 s`.
+

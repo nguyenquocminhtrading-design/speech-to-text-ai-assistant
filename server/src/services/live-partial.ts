@@ -3,9 +3,10 @@ import path from 'node:path';
 
 export const PCM_SAMPLE_RATE = 16000;
 export const PCM_BYTES_PER_SECOND = PCM_SAMPLE_RATE * 2; // 16-bit mono
-export const PCM_MIN_BYTES = Math.floor(PCM_BYTES_PER_SECOND * 0.5); // 0.5s
-export const PCM_STEP_BYTES = Math.floor(PCM_BYTES_PER_SECOND * 0.5); // 0.5s new audio
-export const PCM_COMMIT_BYTES = PCM_BYTES_PER_SECOND * 6; // commit line every 6s
+export const PCM_MIN_BYTES = PCM_BYTES_PER_SECOND; // 1.0s
+export const PCM_STEP_BYTES = Math.floor(PCM_BYTES_PER_SECOND * 0.5); // 0.5s local step
+export const PCM_GROQ_STEP_BYTES = Math.floor(PCM_BYTES_PER_SECOND * 1.5); // 1.5s cloud step
+export const PCM_COMMIT_BYTES = PCM_BYTES_PER_SECOND * 4; // commit line every 4s
 
 export function buildWavBuffer(pcm16: Buffer, sampleRate = PCM_SAMPLE_RATE): Buffer {
   const header = Buffer.alloc(44);
@@ -46,11 +47,10 @@ export class PcmPartialAccumulator {
     }
   }
 
-  hasEnoughNewAudio(): boolean {
-    return (
-      this.activeBytes >= PCM_MIN_BYTES &&
-      this.totalBytes - this.lastTranscribedTotalBytes >= PCM_STEP_BYTES
-    );
+  hasEnoughNewAudio(minStepBytes = PCM_STEP_BYTES): boolean {
+    if (this.activeBytes < PCM_MIN_BYTES) return false;
+    const step = this.lastTranscribedTotalBytes === 0 ? PCM_MIN_BYTES : minStepBytes;
+    return this.totalBytes - this.lastTranscribedTotalBytes >= step;
   }
 
   snapshotWindow(): { pcm: Buffer; totalBytes: number; shouldCommit: boolean } {
